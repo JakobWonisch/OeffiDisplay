@@ -4,7 +4,74 @@ from writer import Writer
 import helvetica
 import network
 import random
+import gc
+import asyncio
+import os
 
+try:
+  import usocket as socket
+except:
+  import socket
+  
+value = "hello"
+  
+def web_page():
+    return """<html><head> <title>ESP Web Server</title> <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,"> <style>html{font-family: Helvetica; display:inline-block; margin: 0px auto; text-align: center;}
+  h1{color: #0F3376; padding: 2vh;}p{font-size: 1.5rem;}.button{display: inline-block; background-color: #e7bd3b; border: none; 
+  border-radius: 4px; color: white; padding: 16px 40px; text-decoration: none; font-size: 30px; margin: 2px; cursor: pointer;}
+  .button2{background-color: #4286f4;}</style></head><body> <h1>ESP Web Server</h1> 
+  <p>GPIO state: <strong>NONE</strong></p><p><a href="/?led=on"><button class="button">ON</button></a></p>
+  <p><a href="/?led=off"><button class="button button2">OFF</button></a></p></body></html>"""
+
+async def serve():
+    global value
+    
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.setblocking(False)
+    s.bind(('', 80))
+    s.listen(5)
+    
+    print("listening")
+
+    while True:
+      try:
+          conn, addr = s.accept()
+      except:
+          print("no connection")
+          await asyncio.sleep(1)
+          continue
+        
+      print('Got a connection from %s' % str(addr))
+      request = conn.recv(1024)
+      request = str(request)
+      print('Content = %s' % request)
+      
+      value = str(random.random())
+     
+      response = web_page()
+      conn.send('HTTP/1.1 200 OK\n')
+      conn.send('Content-Type: text/html\n')
+      conn.send('Connection: close\n\n')
+      conn.sendall(response)
+      conn.close()
+
+def render(display):
+    display.fill(0)
+    
+    wri = Writer(display, helvetica)
+    Writer.set_textpos(display, 0, 0)  # verbose = False to suppress console output
+    wri.printstring('Sunday\n')
+    wri.printstring('12 Aug 2018\n')
+    # wri.printstring('10.30am' + str(time.ticks_ms()))
+    # wri.printstring('10.30am' + str(time.localtime()[5]))
+    wri.printstring('10.30am' + str(random.random()))
+    display.show()
+
+async def main():
+#     asyncio.create_task(serve())
+#     await asyncio.sleep(10)
+    await asyncio.gather(serve())
 
 def run():
     i2c = I2C(scl=Pin(22), sda=Pin(21), freq=400000)
@@ -32,4 +99,10 @@ def run():
     ap.config(ssid='ESP-AP1', key='password', security=3)              # set the SSID of the access point
     ap.config(max_clients=10)             # set how many clients can connect to the network
     ap.active(True)                       # activate the interface
+    
+    print(ap.ifconfig())
+    
+    gc.collect()
+    
+    asyncio.run(main())
 
