@@ -42,6 +42,7 @@ async def serve():
           await asyncio.sleep(1)
           continue
         
+      conn.setblocking(False)
       print('Got a connection from %s' % str(addr))
       request = conn.recv(1024)
       request = str(request)
@@ -57,6 +58,7 @@ async def serve():
       conn.close()
 
 def render(display):
+    global value
     display.fill(0)
     
     wri = Writer(display, helvetica)
@@ -65,13 +67,18 @@ def render(display):
     wri.printstring('12 Aug 2018\n')
     # wri.printstring('10.30am' + str(time.ticks_ms()))
     # wri.printstring('10.30am' + str(time.localtime()[5]))
-    wri.printstring('10.30am' + str(random.random()))
+    wri.printstring(value)
     display.show()
+    
+async def renderLoop(display):
+    while(True):
+        render(display)
+        await asyncio.sleep(1)
 
-async def main():
+async def main(display):
 #     asyncio.create_task(serve())
 #     await asyncio.sleep(10)
-    await asyncio.gather(serve())
+    await asyncio.gather(serve(), renderLoop(display))
 
 def run():
     i2c = I2C(scl=Pin(22), sda=Pin(21), freq=400000)
@@ -104,5 +111,5 @@ def run():
     
     gc.collect()
     
-    asyncio.run(main())
+    asyncio.run(main(display))
 
