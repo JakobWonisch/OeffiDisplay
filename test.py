@@ -14,6 +14,7 @@ except:
   import socket
   
 value = "hello"
+socketHandle = None
   
 def web_page():
     return """<html><head> <title>ESP Web Server</title> <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -25,37 +26,44 @@ def web_page():
   <p><a href="/?led=off"><button class="button button2">OFF</button></a></p></body></html>"""
 
 async def serve():
-    global value
+    global value, socketHandle
     
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.setblocking(False)
     s.bind(('', 80))
     s.listen(5)
+    socketHandle = s
     
     print("listening")
 
-    while True:
-      try:
-          conn, addr = s.accept()
-      except:
-          print("no connection")
-          await asyncio.sleep(1)
-          continue
-        
-      conn.setblocking(False)
-      print('Got a connection from %s' % str(addr))
-      request = conn.recv(1024)
-      request = str(request)
-      print('Content = %s' % request)
-      
-      value = str(random.random())
-     
-      response = web_page()
-      conn.send('HTTP/1.1 200 OK\n')
-      conn.send('Content-Type: text/html\n')
-      conn.send('Connection: close\n\n')
-      conn.sendall(response)
-      conn.close()
+    try:
+        while True:
+          try:
+              conn, addr = s.accept()
+          except KeyboardInterrupt:
+              break
+          except:
+              print("no connection")
+              await asyncio.sleep(1)
+              continue
+            
+          conn.setblocking(False)
+          print('Got a connection from %s' % str(addr))
+          request = conn.recv(1024)
+          request = str(request)
+          print('Content = %s' % request)
+          
+          value = str(random.random())
+         
+          response = web_page()
+          conn.send('HTTP/1.1 200 OK\n')
+          conn.send('Content-Type: text/html\n')
+          conn.send('Connection: close\n\n')
+          conn.sendall(response)
+          conn.close()
+    except KeyboardInterrupt:
+        print("Closing socket")
+        s.close()
 
 def render(display):
     global value
@@ -78,7 +86,13 @@ async def renderLoop(display):
 async def main(display):
 #     asyncio.create_task(serve())
 #     await asyncio.sleep(10)
-    await asyncio.gather(serve(), renderLoop(display))
+    global socketHandle
+    
+    try:
+        await asyncio.gather(serve(), renderLoop(display))
+    except KeyboardInterrupt:
+        print("closing socket globally")
+        socketHandle.close()
 
 def run():
     i2c = I2C(scl=Pin(22), sda=Pin(21), freq=400000)
