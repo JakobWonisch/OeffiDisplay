@@ -28,6 +28,9 @@ def web_page():
 async def serve():
     global value, socketHandle
     
+    f = open("test.html")
+    page = f.read()
+    
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.setblocking(False)
     s.bind(('', 80))
@@ -49,13 +52,29 @@ async def serve():
             
           conn.setblocking(False)
           print('Got a connection from %s' % str(addr))
-          request = conn.recv(1024)
-          request = str(request)
+          
+          try:
+              request = conn.recv(1024)
+              request = str(request)
+          except:
+              print("request error")
+              conn.close()
+              continue
           print('Content = %s' % request)
           
-          value = str(random.random())
+          m1 = "test="
+          m2 = " HTTP"
+          i1 = request.find(m1)
+          i2 = request.find(m2)
+          print("1: " + str(i1 + len(m1)) + " 2: " + str(i2))
+          
+          if i1 >= 0 and i1 < i2:
+              # value = str(random.random())
+              value = request[(i1 + len(m1)):i2]
+#               value = request[13:17]
+              print("value parsed: " + value)
          
-          response = web_page()
+          response = page
           conn.send('HTTP/1.1 200 OK\n')
           conn.send('Content-Type: text/html\n')
           conn.send('Connection: close\n\n')
@@ -92,7 +111,8 @@ async def main(display):
         await asyncio.gather(serve(), renderLoop(display))
     except KeyboardInterrupt:
         print("closing socket globally")
-        socketHandle.close()
+        if socketHandle is not None:
+            socketHandle.close()
 
 def run():
     i2c = I2C(scl=Pin(22), sda=Pin(21), freq=400000)
