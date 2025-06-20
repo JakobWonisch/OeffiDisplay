@@ -1,0 +1,104 @@
+import asyncio
+from datetime import datetime
+# TODO: replace this with esp32 equivalent
+import socket
+
+from constants import WEBSERVER_PORT, WEBSERVER_UPTIME_AFTER_RESTART_S
+
+webpage = None
+
+def updateStops(stopsString):
+    # TODO: save new stops to be updated
+    stops = stopsString.split(",")
+
+def updateWifi(wifiName, wifiPassword):
+    # TODO: connect to wifi
+    print("reconnect with wifi")
+    pass
+
+def getAttribute(attribute, request):
+    m1 = "?"
+    m2 = " HTTP"
+    i1 = request.find(m1)
+    i2 = request.find(m2)
+    
+    if i1 >= 0 and i1 < i2:
+        value = request[(i1 + len(m1)):i2]
+        
+        attributes = value.split("&")
+        
+        for a in attributes:
+            if a.startswith(attribute):
+                return a[len(attribute):]
+        
+async def serve():
+    global webpage
+
+    if webpage is None:
+        with open("html/admin.html") as f:
+            page = f.read()
+    
+    lastAccessDatetime = datetime.now()
+    
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.setblocking(False)
+        s.bind(('', WEBSERVER_PORT))
+        s.listen(5)
+
+        print("config server listening")
+        
+        while True:
+            try:
+                conn, addr = s.accept()
+            except KeyboardInterrupt:
+                break
+            except:
+                currentDatetime = datetime.now()
+                if (currentDatetime - lastAccessDatetime).total_seconds() >= WEBSERVER_UPTIME_AFTER_RESTART_S:
+                    # TODO: enable low power sleep mode for update loop
+                    print("closing down config server")
+                    s.close()
+                    return
+                    
+                await asyncio.sleep(1)
+                continue
+
+            # keep alive for another n seconds
+            lastAccessDatetime = datetime.now()
+
+            conn.setblocking(False)
+            print('Got a connection from %s' % str(addr))
+            
+            try:
+                request = conn.recv(1024)
+                request = str(request)
+            except:
+                print("request error")
+                conn.close()
+                continue
+            
+            stopsList = getAttribute("stops=", request)
+            
+            if stopsList is not None:
+                updateStops(stopsList)
+            
+            wifiName = getAttribute("wifiName=", request)
+            wifiPassword = getAttribute("wifiPassword=", request)
+            
+            if wifiName is not None and wifiPassword is not None:
+                updateWifi(wifiName, wifiPassword)
+            
+            
+            try:
+                response = page.encode()
+                conn.send('HTTP/1.1 200 OK\n'.encode())
+                conn.send('Content-Type: text/html\n'.encode())
+                conn.send('Connection: close\n\n'.encode())
+            except:
+                print("sending failed")
+                continue
+            
+            conn.sendall(response)
+            
+            conn.close()
