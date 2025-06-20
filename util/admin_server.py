@@ -4,19 +4,23 @@ from datetime import datetime
 import socket
 
 from constants import WEBSERVER_PORT, WEBSERVER_UPTIME_AFTER_RESTART_S
+from util.persistence import loadStops, saveCredentials, saveStops
 from util.stops import get_stops
 
 webpage = None
 stops = None
 
 def updateStops(stopsString):
-    # TODO: save new stops to be updated
     stops = stopsString.split(",")
+    
+    saveStops(stops)
 
 def updateWifi(wifiName, wifiPassword):
     # TODO: connect to wifi
     print("reconnect with wifi")
-    pass
+    
+
+    saveCredentials(wifiName, wifiPassword)
 
 def getStops():
     global stops
@@ -26,6 +30,16 @@ def getStops():
         stops = get_stops()
         
     return stops
+
+def placeSelectedStopsInWebpage(page):
+    stops = loadStops()
+    placeholder = "\"{{active-stations}}\""
+    
+    stopString = ", ".join([f"\"{x}\"" for x in stops])
+    
+    page = page.replace(placeholder, stopString)
+
+    return page
 
 def placeStopsInWebpage(page):
     stops = getStops()
@@ -42,6 +56,7 @@ def placeStopsInWebpage(page):
         """
         
     page = page.replace(placeholder, stopString)
+    
     return page
 
 def getWebpage():
@@ -51,8 +66,10 @@ def getWebpage():
     with open("html/admin.html") as f:
         webpage = f.read()
         
-    webpage = placeStopsInWebpage(webpage)
-            
+    webpage = placeStopsInWebpage(
+        placeSelectedStopsInWebpage(webpage)
+    )
+    
     return webpage.encode()
 
 def getAttribute(attribute, request):

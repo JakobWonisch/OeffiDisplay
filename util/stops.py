@@ -1,5 +1,7 @@
 import csv
 
+from constants import PERSISTENCE_PATH
+
 class Stop:
     def __init__(self, id, name, diva):
         self.id = id
@@ -9,7 +11,7 @@ class Stop:
 def get_stops():
     # TODO: clean up data to remove empty stops, duplicates, etc.
     result = []
-    with open('data/wienerlinien-ogd-haltepunkte.csv', newline='') as csvfile:
+    with open(f"{PERSISTENCE_PATH}/wienerlinien-ogd-haltepunkte.csv", newline='') as csvfile:
         r = csv.reader(csvfile, delimiter=';')
 
         for row in r:

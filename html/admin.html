@@ -161,6 +161,9 @@
         const stationList = [
             "{{station-options}}"
         ];
+        const activeStations = [
+            "{{active-stations}}"
+        ];
 
         window.addEventListener("load", () => {
             const optionsId = "station-picker"
@@ -273,7 +276,9 @@
 
             const stations = new Stations();
 
-            stations.addStation("1534");
+            for(const s of activeStations) {
+                stations.addStation(s);
+            }
 
             stations.rerender();
         });
