@@ -19,7 +19,11 @@ MicroPython: https://docs.micropython.org/en/latest/esp32/quickref.html#wlan
 
 ## TODO
 
-- Store selected stations
 - Connect to wifi
+    - Reconnect to wifi on startup
 - Fetch stored station times
 - Display stored station times in pleasant loop
+
+## Done
+
+- Store selected stations
