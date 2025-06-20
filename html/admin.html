@@ -53,14 +53,106 @@
             border-spacing: 0;
         }
 
+        :root {
+            --primary: #ca0303;
+            --dark: #1d1d1d;
+        }
+
         .container {
             max-width: 768px;
             width: calc(100% - 2 * 16px);
-            margin: 0 auto;
+            margin: 1rem auto;
+            margin-top: 3rem;
         }
 
         .template {
-            display: none;
+            display: none !important;
+        }
+
+        html {
+            font-family: sans-serif;
+            background-color: #ffffff;
+            opacity: 1;
+            --color-a: #eee;
+            --color-b: #ddd;
+            background-image:  linear-gradient(30deg, var(--color-a) 12%, transparent 12.5%, transparent 87%, var(--color-a) 87.5%, var(--color-a)), linear-gradient(150deg, var(--color-a) 12%, transparent 12.5%, transparent 87%, var(--color-a) 87.5%, var(--color-a)), linear-gradient(30deg, var(--color-a) 12%, transparent 12.5%, transparent 87%, var(--color-a) 87.5%, var(--color-a)), linear-gradient(150deg, var(--color-a) 12%, transparent 12.5%, transparent 87%, var(--color-a) 87.5%, var(--color-a)), linear-gradient(60deg, var(--color-b) 25%, transparent 25.5%, transparent 75%, var(--color-b) 75%, var(--color-b)), linear-gradient(60deg, var(--color-b) 25%, transparent 25.5%, transparent 75%, var(--color-b) 75%, var(--color-b));
+            background-size: 20px 35px;
+            background-position: 0 0, 0 0, 10px 18px, 10px 18px, 0 0, 10px 18px;
+        }
+
+        h2 {
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .section {
+            padding: 2rem 1rem;
+            background: white;
+            margin-bottom: 2rem;
+        }
+
+        button {
+            --color: var(--dark);
+            border-radius: 0;
+            border-color: var(--color);
+            border-style: solid;
+            color: var(--color);
+            background: transparent;
+            display: block;
+            padding: 0.5rem 1rem;
+            font-weight: bold;
+        }
+        
+        button:hover:not([disabled]) {
+            background: var(--color);
+            color: white;
+            cursor: pointer;
+        }
+
+        button[disabled] {
+            opacity: 0.4;
+        }
+        
+        .update {
+            --color: var(--primary);
+            margin-top: 2rem;
+        }
+
+        .new-station,
+        .station {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: 1rem;
+            width: 100%;
+            justify-content: space-between;
+            margin-bottom: 0.5rem;
+        }
+
+        #station-picker {
+            flex: 1;
+        }
+
+        select,
+        input {
+            height: 2.2rem;
+            box-sizing: border-box;
+        }
+
+        form label,
+        form input {
+            display: block;
+            width: 100%;
+        }
+
+        form input {
+            margin-top: 0.2rem;
+            margin-bottom: 1rem;
+        }
+
+        form br {
+            height: 0;
+            display: block;
         }
 
     </style>
@@ -148,7 +240,9 @@
             const updateId = "update-stations";
             const updateButton = document.getElementById(updateId);
             updateButton.addEventListener("click", () => {
-                console.log("update stations:");
+                const stationIds = stations.stations.map(x => x.id).join(",");
+
+                window.location = "?stops=" + stationIds;
             });
 
             const optionsId = "station-picker"
@@ -156,13 +250,26 @@
 
             const addId = "add-station";
             const addButton = document.getElementById(addId);
+
+            const updateAddButtonStatus = () => {
+                const v = optionsElement.value;
+                addButton.disabled = v == null || v == "";
+            };
+
+            optionsElement.addEventListener("change", updateAddButtonStatus);
+
             addButton.addEventListener("click", () => {
                 const selectedStation = optionsElement.value;
 
                 stations.addStation(selectedStation);
+                optionsElement.value = "";
+
+                updateAddButtonStatus();
 
                 stations.rerender();
             });
+
+            updateAddButtonStatus();
 
             const stations = new Stations();
 
@@ -178,18 +285,20 @@
             <h2>Stationen</h2>
 
             <ul id="stations">
-
+                <!-- station list -->
             </ul>
 
-            <li class="template" id="template-station">
+            <li class="template station" id="template-station">
                 <span class="name"></span>
                 <button class="remove">Remove</button>
             </li>
 
-            <select placeholder="Station" id="station-picker">
-            </select>
-            
-            <button type="button" class="add" id="add-station">Add station</button>
+            <div class="new-station">
+                <select placeholder="Station" id="station-picker">
+                </select>
+                
+                <button type="button" class="add" id="add-station" disabled>Add station</button>
+            </div>
             
             <button type="button" class="update" id="update-stations">Update</button>
         </div>
@@ -198,9 +307,13 @@
             <h2>Wifi</h2>
             <form method="GET">
                 <label for="wifiName">Name:</label>
+                <br>
                 <input id="wifiName" type="text" name="wifiName">
+                <br>
                 <label for="wifiPassword">Password:</label>
+                <br>
                 <input id="wifiPassword" type="password" name="wifiPassword">
+                <br>
                 <button type="submit" class="update">Update</button>
             </form>
         </div>
