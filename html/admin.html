@@ -1,5 +1,8 @@
+<!DOCTYPE html>
 <html>
 <head>
+    <meta charset="utf-8">
+    
     <style>
         /* http://meyerweb.com/eric/tools/css/reset/ 
         v2.0 | 20110126
@@ -52,22 +55,148 @@
 
         .container {
             max-width: 768px;
-            margin: 0 16px;
+            width: calc(100% - 2 * 16px);
+            margin: 0 auto;
         }
+
+        .template {
+            display: none;
+        }
+
     </style>
 
     <script>
-        window.addEventListener("load", () => {
+        const stationList = [
+            {{station-options}}
+        ];
 
+        window.addEventListener("load", () => {
+            const optionsId = "station-options"
+            const optionsElement = document.getElementById(optionsId);
+
+            for(const s of stationList) {
+                const temp = document.createElement("option");
+
+                temp.innerHTML = s.name;
+                temp.value = s.name;    
+
+                optionsElement.appendChild(temp);
+            }
+        });
+    </script>
+
+    <script>
+        class Stations {
+            stationContainer;
+            stationTemplate;
+            stations = [];
+            // name + id
+            
+            constructor() {
+                const stationId = "stations";
+                this.stationContainer = document.getElementById(stationId);
+                const stationTemplateId = "template-station";
+                this.stationTemplate = document.getElementById(stationTemplateId);
+            }
+
+            addStation(station) {
+                if(this.stations.every(x => x.id != station.id)) {
+                    this.stations.push(station);
+                } else {
+                    console.log("did not add duplicate station");
+                }
+            }
+
+            removeStation(station) {
+                this.stations = this.stations.filter(x => x.id != station.id);
+            }
+
+            rerender() {
+                this.stationContainer.innerHTML = "";
+
+                for(const station of this.stations) {
+                    const temp = this.stationTemplate.cloneNode(true);
+
+                    temp.classList.remove("template");
+                    temp.id = "";
+
+                    const nameSelector = ".name";
+                    const nameElement = temp.querySelector(nameSelector);
+                    nameElement.innerHTML = station.name;
+                    
+                    const removeSelector = ".remove";
+                    const removeElement = temp.querySelector(removeSelector);
+                    removeElement.addEventListener("click", () => {
+                        this.removeStation(station);
+                        this.rerender();
+                    });
+                    
+                    this.stationContainer.appendChild(temp);
+                }
+            }
+        }
+        window.addEventListener("load", () => {
+            const updateId = "update-stations";
+            const updateButton = document.getElementById(updateId);
+            updateButton.addEventListener("click", () => {
+                console.log("update stations:");
+            });
+
+            const addId = "add-station";
+            const addButton = document.getElementById(addId);
+            addButton.addEventListener("click", () => {
+                console.log("update stations:");
+            });
+
+            const stations = new Stations();
+
+            stations.addStation({
+                name: "test station",
+                id: "asdf",
+            });
+            stations.addStation({
+                name: "test station 2",
+                id: "asdf2",
+            });
+
+            stations.rerender();
         });
     </script>
 </head>
 <body>
     <div class="container">
-        <form>
-            <input type="text">
-            <input type="submit">
-        </form>
+        <div class="section">
+            <h2>Stationen</h2>
+
+            <ul id="stations">
+
+            </ul>
+
+            <li class="template" id="template-station">
+                <span class="name"></span>
+                <button class="remove">Remove</button>
+            </li>
+
+            <input type="text" list="station-options" placeholder="Station" id="station-picker" />
+            <datalist id="station-options">
+                
+            </datalist>
+            
+            <button type="button" class="add" id="add-station">Add station</button>
+            
+            <button type="button" class="update" id="update-stations">Update</button>
+        </div>
+        
+        <div class="section">
+            <h2>Wifi</h2>
+            <form method="GET">
+                <label for="wifiName">Name:</label>
+                <input id="wifiName" type="text" name="wifiName">
+                <label for="wifiPassword">Password:</label>
+                <input id="wifiPassword" type="password" name="wifiPassword">
+                <button type="submit" class="update">Update</button>
+            </form>
+        </div>
     </div>
 </body>
 </html>

@@ -17,12 +17,6 @@ from util.stops import *
     
     
 async def main():
-    try:
-        await asyncio.gather(serve())
-    except KeyboardInterrupt:
-        print("closing socket globally")
-        if socketHandle is not None:
-            socketHandle.close()
-            
+    await asyncio.gather(serve())
         
 asyncio.run(main())

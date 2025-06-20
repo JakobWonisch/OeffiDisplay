@@ -4,8 +4,10 @@ from datetime import datetime
 import socket
 
 from constants import WEBSERVER_PORT, WEBSERVER_UPTIME_AFTER_RESTART_S
+from util.stops import get_stops
 
 webpage = None
+stops = None
 
 def updateStops(stopsString):
     # TODO: save new stops to be updated
@@ -15,6 +17,43 @@ def updateWifi(wifiName, wifiPassword):
     # TODO: connect to wifi
     print("reconnect with wifi")
     pass
+
+def getStops():
+    global stops
+    
+    # gets stops to insert into webpage
+    if stops is None:
+        stops = get_stops()
+        
+    return stops
+
+def placeStopsInWebpage(page):
+    stops = getStops()
+    placeholder = "{{station-options}}"
+    
+    stopString = ""
+    
+    for stop in stops:
+        stopString += f"""
+        {{
+            name: "{stop.name}",
+            id: "{stop.id}",
+        }},
+        """
+        
+    page = page.replace(placeholder, stopString)
+    return page
+
+def getWebpage():
+    global webpage
+
+    # if webpage is None:
+    with open("html/admin.html") as f:
+        webpage = f.read()
+        
+    webpage = placeStopsInWebpage(webpage)
+            
+    return webpage.encode()
 
 def getAttribute(attribute, request):
     m1 = "?"
@@ -32,11 +71,6 @@ def getAttribute(attribute, request):
                 return a[len(attribute):]
         
 async def serve():
-    global webpage
-
-    if webpage is None:
-        with open("html/admin.html") as f:
-            page = f.read()
     
     lastAccessDatetime = datetime.now()
     
@@ -91,7 +125,7 @@ async def serve():
             
             
             try:
-                response = page.encode()
+                response = getWebpage()
                 conn.send('HTTP/1.1 200 OK\n'.encode())
                 conn.send('Content-Type: text/html\n'.encode())
                 conn.send('Connection: close\n\n'.encode())
