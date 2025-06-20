@@ -1,9 +1,16 @@
+import asyncio
 import requests
 
+from constants import REALTIME_INTERVAL_S, REALTIME_MESSAGE_LINE_ID
+from util.persistence import loadStops
+from util.renderer import DebugRenderer, DisplayRenderer
+
 class Departure:
-    def __init__(self, line, direction, countdown):
+    # trip is "H" (hin) or "R" (retour) to group vehicles of the same line with different destinations together
+    def __init__(self, line, direction, trip, countdown):
         self.line = line
         self.direction = direction
+        self.trip = trip
         self.countdown = countdown
 
     def __str__(self):
@@ -26,7 +33,30 @@ def get_realtime(stop_ids):
             # todo: check if line was selected for display
             # select the next two departures at the max
             for d in l["departures"]["departure"][:2]:
-                result.append(Departure(l["name"], l["towards"], d["departureTime"]["countdown"]))
+                result.append(Departure(l["name"], l["towards"], l["direction"], d["departureTime"]["countdown"]))
                 # result.append(Departure(d["vehicle"]["name"], d["vehicle"]["towards"], d["departureTime"]["countdown"]))
 
     return result
+
+async def updateData():
+    renderer = DebugRenderer()
+    # TODO: use this for esp32
+    # renderer = DisplayRenderer()
+    
+    while True:
+        stopsList = loadStops()
+        
+        if stopsList is None or len(stopsList) == 0:
+            renderer.updateDepartures([
+                Departure(
+                    REALTIME_MESSAGE_LINE_ID,
+                    "Keine Station ausgewählt",
+                    0
+                )
+            ])
+        else:
+            departures = get_realtime(stopsList)
+            renderer.updateDepartures(departures)
+            
+        # TODO: use low power mode of esp32
+        await asyncio.sleep(REALTIME_INTERVAL_S)
