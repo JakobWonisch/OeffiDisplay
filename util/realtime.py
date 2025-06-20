@@ -10,7 +10,7 @@ class Departure:
         return str(self.line) + " " + str(self.direction) + "   " + str(self.countdown)
 
 def get_realtime(stop_ids):
-    data = { "stopId": stop_ids }
+    data = { "stopId": stop_ids, "aArea": 1,  }
     response = requests.get('https://www.wienerlinien.at/ogd_realtime/monitor?', params=data)
     
     if response.status_code != 200:

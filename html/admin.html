@@ -67,18 +67,20 @@
 
     <script>
         const stationList = [
-            {{station-options}}
+            "{{station-options}}"
         ];
 
         window.addEventListener("load", () => {
-            const optionsId = "station-options"
+            const optionsId = "station-picker"
             const optionsElement = document.getElementById(optionsId);
 
-            for(const s of stationList) {
+            const sorted = stationList.sort((a, b) => a.name.localeCompare(b.name));
+
+            for(const s of sorted) {
                 const temp = document.createElement("option");
 
                 temp.innerHTML = s.name;
-                temp.value = s.name;    
+                temp.value = s.id;
 
                 optionsElement.appendChild(temp);
             }
@@ -99,7 +101,14 @@
                 this.stationTemplate = document.getElementById(stationTemplateId);
             }
 
-            addStation(station) {
+            addStation(stationId) {
+                const station = stationList.find(x => x.id == stationId);
+                
+                if(!station) {
+                    console.error("station id ", stationId, " not found");
+                    return;
+                }
+
                 if(this.stations.every(x => x.id != station.id)) {
                     this.stations.push(station);
                 } else {
@@ -142,22 +151,22 @@
                 console.log("update stations:");
             });
 
+            const optionsId = "station-picker"
+            const optionsElement = document.getElementById(optionsId);
+
             const addId = "add-station";
             const addButton = document.getElementById(addId);
             addButton.addEventListener("click", () => {
-                console.log("update stations:");
+                const selectedStation = optionsElement.value;
+
+                stations.addStation(selectedStation);
+
+                stations.rerender();
             });
 
             const stations = new Stations();
 
-            stations.addStation({
-                name: "test station",
-                id: "asdf",
-            });
-            stations.addStation({
-                name: "test station 2",
-                id: "asdf2",
-            });
+            stations.addStation("1534");
 
             stations.rerender();
         });
@@ -177,10 +186,8 @@
                 <button class="remove">Remove</button>
             </li>
 
-            <input type="text" list="station-options" placeholder="Station" id="station-picker" />
-            <datalist id="station-options">
-                
-            </datalist>
+            <select placeholder="Station" id="station-picker">
+            </select>
             
             <button type="button" class="add" id="add-station">Add station</button>
             

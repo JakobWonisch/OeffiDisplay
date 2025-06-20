@@ -29,7 +29,7 @@ def getStops():
 
 def placeStopsInWebpage(page):
     stops = getStops()
-    placeholder = "{{station-options}}"
+    placeholder = "\"{{station-options}}\""
     
     stopString = ""
     
