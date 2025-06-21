@@ -7,7 +7,7 @@ from time import ticks_ms, ticks_diff
 import socket
 
 from constants import WEBSERVER_PORT, WEBSERVER_UPTIME_AFTER_RESTART_S
-from util.realtime import connectWifi
+from util.networking import activateHotspot, connectWifi, deactivateHotspot
 from util.persistence import loadStops, saveCredentials, saveStops
 from util.stops import get_stops
 
@@ -91,6 +91,7 @@ def getAttribute(attribute, request):
                 return a[len(attribute):]
         
 async def serve():
+    activateHotspot()
     
     lastAccessMs = ticks_ms()
     
@@ -113,6 +114,7 @@ async def serve():
                 # TODO: enable low power sleep mode for update loop
                 print("closing down config server")
                 s.close()
+                deactivateHotspot()
                 return
                 
             await asyncio.sleep(1)
