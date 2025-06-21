@@ -12,9 +12,8 @@ class Stop:
 def get_stops():
     result = []
     with open(f"{PERSISTENCE_PATH}/clean-stops.csv") as csvfile:
-        r = map(lambda x: x.split(";"), csvfile.readlines())
-
-        for row in r:
+        for x in csvfile:
+            row = x.split(";")
             result.append(Stop(row[0], row[1], row[2]))
 
     return result
