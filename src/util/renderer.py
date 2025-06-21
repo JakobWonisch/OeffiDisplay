@@ -69,7 +69,8 @@ class Renderer:
         if directionChars < 0:
             directionChars = 0
             
-        return f"{departure.line.ljust(3, " ")} {departure.direction[:directionChars].ljust(directionChars, " ")} {str(countdown).rjust(2, " ")}"
+        # return f"{departure.line.ljust(3, " ")} {departure.direction[:directionChars].ljust(directionChars, " ")} {str(countdown).rjust(2, " ")}"
+        return f"{departure.line:<3} {departure.direction[:directionChars]:<{directionChars}} {str(countdown):>2}"
     
     def drawLine(self, textLine, text):
         raise NotImplementedError("not implemented")
