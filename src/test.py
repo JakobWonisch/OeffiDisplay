@@ -1,7 +1,7 @@
 from machine import Pin, I2C
-import sh1106
+import external.sh1106
 from writer import Writer
-import helvetica
+import external.helvetica
 import network
 import random
 import gc
