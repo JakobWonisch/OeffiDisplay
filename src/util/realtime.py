@@ -1,8 +1,11 @@
 import asyncio
-import requests
+# does not work on esp32
+# import requests
+import urequests
+import network
 
 from constants import REALTIME_INTERVAL_S, REALTIME_MESSAGE_LINE_ID
-from util.persistence import loadStops
+from util.persistence import loadCredentials, loadStops
 from util.renderer import DebugRenderer, DisplayRenderer
 
 class Departure:
@@ -17,8 +20,12 @@ class Departure:
         return str(self.line) + " " + str(self.direction) + "   " + str(self.countdown)
 
 def get_realtime(stop_ids):
-    data = { "stopId": stop_ids, "aArea": 1,  }
-    response = requests.get('https://www.wienerlinien.at/ogd_realtime/monitor?', params=data)
+    #params = f"{'&'.join(map(lambda x: 'stopId' + x, stop_ids))}&aArea=1"
+    params = '&'.join(map(lambda x: 'stopId=' + x, stop_ids)) + "&aArea=1"
+    print("params:")
+    print(params)
+    print(f"https://www.wienerlinien.at/ogd_realtime/monitor?{params}")
+    response = urequests.get(f"https://www.wienerlinien.at/ogd_realtime/monitor?{params}")
     
     if response.status_code != 200:
         return []
@@ -38,10 +45,36 @@ def get_realtime(stop_ids):
 
     return result
 
+def connectWifi():
+    credentials = loadCredentials()
+    
+    if credentials is None:
+        print("no wifi credentials available, not connected")
+    
+    name = credentials["name"]
+    password = credentials["password"]
+    
+    if name is None or password is None:
+        print("missing wifi credentials, not connected")
+    
+    print(f"connecting to {name}")
+    ap = network.WLAN(network.WLAN.IF_STA)
+    ap.active(True)
+    
+    ap.connect(name, password)
+    
+    if ap.isconnected():
+        print(f"connected {name}")
+    else:
+        print(f"connection to {name} failed")
+    
+
 async def updateData():
     renderer = DebugRenderer()
     # TODO: use this for esp32
     # renderer = DisplayRenderer()
+    
+    connectWifi()
     
     while True:
         stopsList = list(filter(lambda x: x != "", loadStops()))
@@ -61,3 +94,4 @@ async def updateData():
             
         # TODO: use low power mode of esp32
         await asyncio.sleep(REALTIME_INTERVAL_S)
+
