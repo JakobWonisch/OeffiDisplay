@@ -1,11 +1,11 @@
 
-
-from abc import ABC, abstractmethod
+# does not work on esp32
+# from abc import ABC, abstractmethod
 
 from constants import DISPLAY_CHARACTERS, REALTIME_MESSAGE_LINE_ID, REALTIME_NUMBER_DEPARTURES
 
 
-class Renderer(ABC):
+class Renderer:
     
     def __init__(self):
         self.departures = []
@@ -35,6 +35,9 @@ class Renderer(ABC):
         self.render()
         
     def render(self):
+        if len(self.lines) <= self.page * 2:
+            return
+        
         self.renderDepartureForLine(self.lines[self.page * 2], 0)
         
         if len(self.lines) > self.page * 2 + 1:
@@ -68,7 +71,6 @@ class Renderer(ABC):
             
         return f"{departure.line.ljust(3, " ")} {departure.direction[:directionChars].ljust(directionChars, " ")} {str(countdown).rjust(2, " ")}"
     
-    @abstractmethod
     def drawLine(self, textLine, text):
         raise NotImplementedError("not implemented")
     
