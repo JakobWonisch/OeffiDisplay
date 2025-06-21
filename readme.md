@@ -19,8 +19,7 @@ MicroPython: https://docs.micropython.org/en/latest/esp32/quickref.html#wlan
 
 ## TODO
 
-- Connect to wifi
-    - Reconnect to wifi on startup
+- fix too much memory used when loading departures
 - draw to oled display
 - prevent duplicate display if only one departure is available
 
@@ -30,3 +29,5 @@ MicroPython: https://docs.micropython.org/en/latest/esp32/quickref.html#wlan
 - Fetch stored station times
 - Display stored station times in pleasant loop
 - Fit text to screen
+- Connect to wifi
+    - Reconnect to wifi on startup
