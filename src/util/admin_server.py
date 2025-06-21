@@ -69,9 +69,10 @@ def getWebpage():
     with open("html/admin.html") as f:
         webpage = f.read()
         
-    webpage = placeStopsInWebpage(
-        placeSelectedStopsInWebpage(webpage)
-    )
+    # webpage = placeStopsInWebpage(
+    #    placeSelectedStopsInWebpage(webpage)
+    #)
+    webpage = placeSelectedStopsInWebpage(webpage)
     
     return webpage.encode()
 
@@ -124,6 +125,7 @@ async def serve():
         lastAccessMs = ticks_ms()
 
         conn.setblocking(False)
+        conn.settimeout(30.0)
         print('Got a connection from %s' % str(addr))
         
         try:
@@ -151,12 +153,22 @@ async def serve():
             conn.send('HTTP/1.1 200 OK\n'.encode())
             conn.send('Content-Type: text/html\n'.encode())
             conn.send('Connection: close\n\n'.encode())
-        except:
+        except Exception as e:
             print("sending failed")
+            print(e)
             continue
         
         conn.sendall(response)
         
+        # stops = getStops()
+        
+        # for stop in stops:
+        #     conn.send(f"""
+        #     {{
+        #         name: "{stop.name}",
+        #         id: "{stop.id}",
+        #     }}, \n
+        #     """.encode())
+        
+        
         conn.close()
-
-
