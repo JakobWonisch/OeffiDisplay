@@ -20,28 +20,15 @@ class Departure:
         return str(self.line) + " " + str(self.direction) + "   " + str(self.countdown)
 
 def get_realtime(stop_ids):
-    #params = f"{'&'.join(map(lambda x: 'stopId' + x, stop_ids))}&aArea=1"
-    params = '&'.join(map(lambda x: 'stopId=' + x, stop_ids)) + "&aArea=1"
-    print("params:")
-    print(params)
-    print(f"https://www.wienerlinien.at/ogd_realtime/monitor?{params}")
-    response = urequests.get(f"https://www.wienerlinien.at/ogd_realtime/monitor?{params}")
+    params = '&'.join(map(lambda x: 'stopId=' + x, stop_ids))
+    response = urequests.get(f"http://www.hierwonisch.at:9015/oeffi?{params}")
     
     if response.status_code != 200:
         return []
 
-    result = []
-
     j = response.json()
-    monitors = j["data"]["monitors"]
 
-    for m in monitors:
-        for l in m["lines"]:
-            # todo: check if line was selected for display
-            # select the next two departures at the max
-            for d in l["departures"]["departure"][:2]:
-                result.append(Departure(l["name"], l["towards"], l["direction"], d["departureTime"]["countdown"]))
-                # result.append(Departure(d["vehicle"]["name"], d["vehicle"]["towards"], d["departureTime"]["countdown"]))
+    result = list(map(lambda x: Departure(x["line"], x["direction"], x["trip"], x["countdown"]), j))
 
     return result
 
