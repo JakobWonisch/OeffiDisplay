@@ -22,6 +22,7 @@ MicroPython: https://docs.micropython.org/en/latest/esp32/quickref.html#wlan
 - Connect to wifi
     - Reconnect to wifi on startup
 - draw to oled display
+- prevent duplicate display if only one departure is available
 
 ## Done
 
