@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 
-from constants import REALTIME_MESSAGE_LINE_ID, REALTIME_NUMBER_DEPARTURES
+from constants import DISPLAY_CHARACTERS, REALTIME_MESSAGE_LINE_ID, REALTIME_NUMBER_DEPARTURES
 
 
 class Renderer(ABC):
@@ -11,7 +11,7 @@ class Renderer(ABC):
         self.departures = []
         self.lines = []
         self.page = 0
-        self.departureNumber = 0
+        self.departureNumber = -1
         
     def updateDepartures(self, departures):
         self.departures = departures
@@ -55,7 +55,18 @@ class Renderer(ABC):
         self.drawLine(textLine, self.departureToText(departures[self.departureNumber % len(departures)]))
     
     def departureToText(self, departure):
-        return f"{departure.line} {departure.direction} {departure.countdown}"
+        if departure.line == REALTIME_MESSAGE_LINE_ID:
+            return departure.direction[:DISPLAY_CHARACTERS]
+
+        countdown = departure.countdown if departure.countdown > 0 else "*"
+        # three chars + space for line     -      two chars + space for countdown
+        lineAndTimeCharCount = 4 + 3
+        directionChars = DISPLAY_CHARACTERS - lineAndTimeCharCount
+        
+        if directionChars < 0:
+            directionChars = 0
+            
+        return f"{departure.line.ljust(3, " ")} {departure.direction[:directionChars].ljust(directionChars, " ")} {str(countdown).rjust(2, " ")}"
     
     @abstractmethod
     def drawLine(self, textLine, text):
