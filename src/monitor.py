@@ -5,4 +5,5 @@ from util.realtime import updateData
 async def main():
     await asyncio.gather(serve(), updateData())
         
-asyncio.run(main())
+def run():
+    asyncio.run(main())

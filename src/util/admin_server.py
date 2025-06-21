@@ -1,5 +1,8 @@
 import asyncio
-from datetime import datetime
+# does not work on esp32
+# from datetime import datetime
+# replaced with
+from time import ticks_ms, ticks_diff
 # TODO: replace this with esp32 equivalent
 import socket
 
@@ -89,7 +92,7 @@ def getAttribute(attribute, request):
         
 async def serve():
     
-    lastAccessDatetime = datetime.now()
+    lastAccessMs = ticks_ms()
     
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -105,8 +108,8 @@ async def serve():
             except KeyboardInterrupt:
                 break
             except:
-                currentDatetime = datetime.now()
-                if (currentDatetime - lastAccessDatetime).total_seconds() >= WEBSERVER_UPTIME_AFTER_RESTART_S:
+                currentMs = ticks_ms()
+                if ticks_diff(currentMs - lastAccessMs) / 1000 >= WEBSERVER_UPTIME_AFTER_RESTART_S:
                     # TODO: enable low power sleep mode for update loop
                     print("closing down config server")
                     s.close()
@@ -116,7 +119,7 @@ async def serve():
                 continue
 
             # keep alive for another n seconds
-            lastAccessDatetime = datetime.now()
+            lastAccessMs = ticks_ms()
 
             conn.setblocking(False)
             print('Got a connection from %s' % str(addr))

@@ -4,6 +4,10 @@
 #import webrepl
 #webrepl.start()
 
-import test
+# import test
 
-test.run()
+import monitor
+
+# test.run()
+
+monitor.run()
