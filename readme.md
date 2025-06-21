@@ -21,10 +21,11 @@ MicroPython: https://docs.micropython.org/en/latest/esp32/quickref.html#wlan
 
 - Connect to wifi
     - Reconnect to wifi on startup
-- Fit text to screen
+- draw to oled display
 
 ## Done
 
 - Store selected stations
 - Fetch stored station times
 - Display stored station times in pleasant loop
+- Fit text to screen
