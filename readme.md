@@ -21,9 +21,10 @@ MicroPython: https://docs.micropython.org/en/latest/esp32/quickref.html#wlan
 
 - Connect to wifi
     - Reconnect to wifi on startup
-- Fetch stored station times
-- Display stored station times in pleasant loop
+- Fit text to screen
 
 ## Done
 
 - Store selected stations
+- Fetch stored station times
+- Display stored station times in pleasant loop

@@ -44,13 +44,14 @@ async def updateData():
     # renderer = DisplayRenderer()
     
     while True:
-        stopsList = loadStops()
+        stopsList = list(filter(lambda x: x != "", loadStops()))
         
         if stopsList is None or len(stopsList) == 0:
             renderer.updateDepartures([
                 Departure(
                     REALTIME_MESSAGE_LINE_ID,
                     "Keine Station ausgewählt",
+                    "H",
                     0
                 )
             ])
