@@ -2,7 +2,7 @@ import asyncio
 # does not work on esp32
 # import requests
 import urequests
-import network
+from util.networking import connectWifi
 
 from constants import REALTIME_INTERVAL_S, REALTIME_MESSAGE_LINE_ID
 from util.persistence import loadCredentials, loadStops
@@ -31,30 +31,6 @@ def get_realtime(stop_ids):
     result = list(map(lambda x: Departure(x["line"], x["direction"], x["trip"], x["countdown"]), j))
 
     return result
-
-def connectWifi():
-    credentials = loadCredentials()
-    
-    if credentials is None:
-        print("no wifi credentials available, not connected")
-    
-    name = credentials["name"]
-    password = credentials["password"]
-    
-    if name is None or password is None:
-        print("missing wifi credentials, not connected")
-    
-    print(f"connecting to {name}")
-    ap = network.WLAN(network.WLAN.IF_STA)
-    ap.active(True)
-    
-    ap.connect(name, password)
-    
-    if ap.isconnected():
-        print(f"connected {name}")
-    else:
-        print(f"connection to {name} failed")
-    
 
 async def updateData():
     renderer = DebugRenderer()
