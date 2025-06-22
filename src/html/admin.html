@@ -159,16 +159,21 @@
     </style>
 
     <script>
-        const stationList = [
-            "{{station-options}}"
-        ];
         const activeStations = [
             "{{active-stations}}"
         ];
+    </script>
 
-        window.addEventListener("load", () => {
+    <script>
+        let stationList = [];
+
+        window.addEventListener("load", async () => {
             const optionsId = "station-picker"
             const optionsElement = document.getElementById(optionsId);
+
+            const response = await fetch("/stops");
+            stationList = await response.json();
+            console.log("loaded stations");
 
             const sorted = stationList.sort((a, b) => a.name.localeCompare(b.name));
 
@@ -180,6 +185,13 @@
 
                 optionsElement.appendChild(temp);
             }
+
+
+            for(const s of activeStations) {
+                window.stations.addStation(s);
+            }
+
+            window.stations.rerender();
         });
     </script>
 
@@ -244,7 +256,7 @@
             const updateId = "update-stations";
             const updateButton = document.getElementById(updateId);
             updateButton.addEventListener("click", () => {
-                const stationIds = stations.stations.map(x => x.id).join(",");
+                const stationIds = window.stations.stations.map(x => x.id).join(",");
 
                 window.location = "?stops=" + stationIds;
             });
@@ -265,23 +277,17 @@
             addButton.addEventListener("click", () => {
                 const selectedStation = optionsElement.value;
 
-                stations.addStation(selectedStation);
+                window.stations.addStation(selectedStation);
                 optionsElement.value = "";
 
                 updateAddButtonStatus();
 
-                stations.rerender();
+                window.stations.rerender();
             });
 
             updateAddButtonStatus();
 
-            const stations = new Stations();
-
-            for(const s of activeStations) {
-                stations.addStation(s);
-            }
-
-            stations.rerender();
+            window.stations = new Stations();
         });
     </script>
 </head>

@@ -17,3 +17,23 @@ def get_stops():
             result.append(Stop(row[0], row[1], row[2]))
 
     return result
+
+def sendStops(sock):
+    sock.send("[".encode())
+    
+    with open(f"{PERSISTENCE_PATH}/clean-stops.csv") as csvfile:
+        first = True
+        for x in csvfile:
+            row = x.split(";")
+
+            sock.send(f"""
+                {"" if first else ","}
+            {{
+                "name": "{row[1]}",
+                "id": "{row[0]}"
+            }}
+            """.encode())
+            
+            first = False
+
+    sock.send("]".encode())
