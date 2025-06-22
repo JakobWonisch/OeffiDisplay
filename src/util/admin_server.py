@@ -9,7 +9,7 @@ import socket
 from constants import WEBSERVER_PORT, WEBSERVER_UPTIME_AFTER_RESTART_S
 from util.networking import activateHotspot, connectWifi, deactivateHotspot
 from util.persistence import loadStops, saveCredentials, saveStops
-from util.stops import get_stops
+from util.stops import get_stops, sendStops
 
 webpage = None
 stops = None
@@ -91,6 +91,31 @@ def getAttribute(attribute, request):
             if a.startswith(attribute):
                 return a[len(attribute):]
         
+def sendWebpage(conn, request):
+    stopsList = getAttribute("stops=", request)
+    
+    if stopsList is not None:
+        updateStops(stopsList)
+    
+    wifiName = getAttribute("wifiName=", request)
+    wifiPassword = getAttribute("wifiPassword=", request)
+    
+    if wifiName is not None and wifiPassword is not None:
+        updateWifi(wifiName, wifiPassword)
+    
+    
+    try:
+        response = getWebpage()
+        conn.send('HTTP/1.1 200 OK\n'.encode())
+        conn.send('Content-Type: text/html\n'.encode())
+        conn.send('Connection: close\n\n'.encode())
+    except Exception as e:
+        print("sending failed")
+        print(e)
+        return
+    
+    conn.sendall(response)
+    
 async def serve():
     activateHotspot()
     
@@ -110,6 +135,7 @@ async def serve():
         except KeyboardInterrupt:
             break
         except:
+            print("no connection")
             currentMs = ticks_ms()
             if ticks_diff(currentMs, lastAccessMs) / 1000 >= WEBSERVER_UPTIME_AFTER_RESTART_S:
                 # TODO: enable low power sleep mode for update loop
@@ -136,39 +162,22 @@ async def serve():
             conn.close()
             continue
         
-        stopsList = getAttribute("stops=", request)
+        print("request: " + request)
         
-        if stopsList is not None:
-            updateStops(stopsList)
+        m1 = "GET "
+        m2 = " HTTP"
+        i1 = request.find(m1)
+        i2 = request.find(m2)
         
-        wifiName = getAttribute("wifiName=", request)
-        wifiPassword = getAttribute("wifiPassword=", request)
-        
-        if wifiName is not None and wifiPassword is not None:
-            updateWifi(wifiName, wifiPassword)
-        
-        
-        try:
-            response = getWebpage()
-            conn.send('HTTP/1.1 200 OK\n'.encode())
-            conn.send('Content-Type: text/html\n'.encode())
-            conn.send('Connection: close\n\n'.encode())
-        except Exception as e:
-            print("sending failed")
-            print(e)
+        if i1 >= 0 and i1 < i2:
+            value = request[(i1 + len(m1)):i2]
+        else:
+            print("no path found")
             continue
         
-        conn.sendall(response)
-        
-        # stops = getStops()
-        
-        # for stop in stops:
-        #     conn.send(f"""
-        #     {{
-        #         name: "{stop.name}",
-        #         id: "{stop.id}",
-        #     }}, \n
-        #     """.encode())
-        
+        if value.startswith("/stops"):
+            sendStops(conn)
+        else:
+            sendWebpage(conn, request)
         
         conn.close()

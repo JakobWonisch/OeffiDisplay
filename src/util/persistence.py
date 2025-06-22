@@ -10,8 +10,10 @@ def saveStops(stopIds):
             data = {}
 
         data["stopIds"] = stopIds
-        
-        json.dump(data, f, indent=4)
+
+        # does not work on esp32 
+        # json.dump(data, f, indent=4)
+        json.dump(data, f)
 
 def loadStops():
     with open(f"{PERSISTENCE_PATH}/{PERSISTENCE_STOPS_NAME}", "r") as f:
@@ -35,7 +37,9 @@ def saveCredentials(name, password):
         data["name"] = name
         data["password"] = password
         
-        json.dump(data, f, indent=4)
+        # does not work on esp32 
+        # json.dump(data, f, indent=4)
+        json.dump(data, f)
 
 def loadCredentials():
     with open(f"{PERSISTENCE_PATH}/{PERSISTENCE_CREDENTIALS_NAME}", "r") as f:
