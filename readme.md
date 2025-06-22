@@ -1,3 +1,14 @@
+# Setup
+
+To set up the wifi connection and stops the Öffi Display exposes a wifi hotspot and web server in the first few minutes
+after startup.
+
+1. Turn on the Öffi Display by plugging it in
+2. Connect to the "Öffi Display" wifi hotspot
+3. Navigate to "http://192.168.0.1" in your browser
+4. Update stations and wifi settings
+
+# Development
 
 Python setup:
 
