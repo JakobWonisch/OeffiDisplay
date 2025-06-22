@@ -135,7 +135,7 @@ async def serve():
         except KeyboardInterrupt:
             break
         except:
-            print("no connection")
+            # print("no connection")
             currentMs = ticks_ms()
             if ticks_diff(currentMs, lastAccessMs) / 1000 >= WEBSERVER_UPTIME_AFTER_RESTART_S:
                 # TODO: enable low power sleep mode for update loop
