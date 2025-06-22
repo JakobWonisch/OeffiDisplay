@@ -7,6 +7,7 @@ from external.writer import Writer
 import external.helvetica as helvetica
 
 from constants import DISPLAY_CHARACTERS, REALTIME_MESSAGE_LINE_ID, REALTIME_NUMBER_DEPARTURES
+from external.umlaut import remove_umlaut
 
 
 class Renderer:
@@ -68,16 +69,11 @@ class Renderer:
             return departure.direction[:DISPLAY_CHARACTERS]
 
         countdown = departure.countdown if departure.countdown > 0 else "*"
-        # three chars + space for line     -      two chars + space for countdown
-        lineAndTimeCharCount = 4 + 3
-        directionChars = DISPLAY_CHARACTERS - lineAndTimeCharCount
-        
-        if directionChars < 0:
-            directionChars = 0
+        direction = remove_umlaut(departure.direction)
             
         return [
             f"{departure.line:<{DISPLAY_CHARACTERS-len(str(countdown))}}{str(countdown)}",
-            f"{departure.direction[:DISPLAY_CHARACTERS]:<{DISPLAY_CHARACTERS}}"
+            f"{direction[:DISPLAY_CHARACTERS]:<{DISPLAY_CHARACTERS}}"
         ]
     
     def drawLine(self, textLine, texts):
@@ -105,25 +101,30 @@ class DisplayRenderer(Renderer):
         # display.text('Testing 1', 0, 0, 1)
         # display.show()
 
-        wri = Writer(self.display, helvetica)
-        Writer.set_textpos(self.display, 0, 0)  # verbose = False to suppress console output
-        # wri.printstring('Sunday\n')
-        # wri.printstring('12 Aug 2018\n')
-        # wri.printstring('10.30am' + str(time.ticks_ms()))
-        # wri.printstring('10.30am' + str(time.localtime()[5]))
+        # self.writer = Writer(self.display, helvetica)
+        # Writer.set_textpos(self.display, 0, 0)  # verbose = False to suppress console output
         
-        self.display.text('Öffi Display', 0, 0)
+        self.display.text('Oeffi Display', 0, 0)
+        # self.writer.printstring('Öffi Display')
         
         self.display.show()
 
     def drawLine(self, line, texts):
         lineHeight = 16
+        yOffset = 3
         # TODO: render to display
         print("line " + str(line) + ": " + "/".join(texts))
-        self.display.text(texts[0], 0, (line * 2) * lineHeight)
-        self.display.text(texts[1], 0, (line * 2 + 1) * lineHeight)
+        self.display.text(texts[0], 0, (line * 2) * lineHeight + yOffset)
+        self.display.text(texts[1], 0, (line * 2 + 1) * lineHeight + yOffset)
+        
+        # Writer.set_textpos(self.display, 0, (line * 2) * lineHeight)
+        # self.writer.printstring(texts[0])
+        # Writer.set_textpos(self.display, 0, (line * 2 + 1) * lineHeight)
+        # self.writer.printstring(texts[1])
+        
         self.display.show()
         
     def clear(self):
         self.display.fill(0)
+
 
