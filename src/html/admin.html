@@ -156,6 +156,56 @@
             display: block;
         }
 
+        #loader-container {
+            position: fixed;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1000;
+            pointer-events: all;
+            background-color: #000000bb;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #loader-container.hide {
+            display: none;
+        }
+
+        .loader {
+        width: 48px;
+        height: 48px;
+        border: 2px solid #FFF;
+        border-radius: 50%;
+        display: inline-block;
+        position: relative;
+        box-sizing: border-box;
+        animation: rotation 1s linear infinite;
+        }
+        .loader::after {
+        content: '';  
+        box-sizing: border-box;
+        position: absolute;
+        left: 50%;
+        top: 0;
+        background: #FF3D00;
+        width: 3px;
+        height: 24px;
+        transform: translateX(-50%);
+        }
+            
+        @keyframes rotation {
+        0% {
+            transform: rotate(0deg);
+        }
+        100% {
+            transform: rotate(360deg);
+        }
+        } 
+
+
     </style>
 
     <script>
@@ -192,6 +242,12 @@
             }
 
             window.stations.rerender();
+
+
+            const loaderId = "loader-container"
+            const loaderElement = document.getElementById(loaderId);
+
+            loaderElement.classList.add("hide");
         });
     </script>
 
@@ -292,6 +348,10 @@
     </script>
 </head>
 <body>
+    <div id="loader-container">
+        <span class="loader"></span>
+    </div>
+
     <div class="container">
         <div class="section">
             <h2>Stationen</h2>
