@@ -37,9 +37,8 @@ def get_realtime(stop_ids):
         return []
 
 async def updateData():
-    renderer = DebugRenderer()
-    # TODO: use this for esp32
-    # renderer = DisplayRenderer()
+    # renderer = DebugRenderer()
+    renderer = DisplayRenderer()
     
     # connectWifi()
     
