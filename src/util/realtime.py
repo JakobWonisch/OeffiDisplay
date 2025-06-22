@@ -21,23 +21,27 @@ class Departure:
 
 def get_realtime(stop_ids):
     params = '&'.join(map(lambda x: 'stopId=' + x, stop_ids))
-    response = urequests.get(f"http://www.hierwonisch.at:9015/oeffi?{params}")
-    
-    if response.status_code != 200:
+    try:
+        response = urequests.get(f"http://www.hierwonisch.at:9015/oeffi?{params}")
+        
+        if response.status_code != 200:
+            return []
+
+        j = response.json()
+
+        result = list(map(lambda x: Departure(x["line"], x["direction"], x["trip"], x["countdown"]), j))
+
+        return result
+    except:
+        print("no network connection")
         return []
-
-    j = response.json()
-
-    result = list(map(lambda x: Departure(x["line"], x["direction"], x["trip"], x["countdown"]), j))
-
-    return result
 
 async def updateData():
     renderer = DebugRenderer()
     # TODO: use this for esp32
     # renderer = DisplayRenderer()
     
-    connectWifi()
+    # connectWifi()
     
     while True:
         stopsList = list(filter(lambda x: x != "", loadStops()))
