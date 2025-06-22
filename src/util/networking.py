@@ -15,6 +15,9 @@ def connectWifi():
         print("missing wifi credentials, not connected")
     
     print(f"connecting to {name}")
+    ap = network.WLAN(network.WLAN.IF_AP)
+    ap.active(False)
+    
     ap = network.WLAN(network.WLAN.IF_STA)
     ap.active(True)
     
@@ -27,6 +30,9 @@ def connectWifi():
     
 
 def activateHotspot():
+    ap = network.WLAN(network.WLAN.IF_STA)
+    ap.active(False)
+    
     ap = network.WLAN(network.WLAN.IF_AP) # create access-point interface
     ap.config(ssid=WEBSERVER_WIFI_NAME, password="", security=0)              # set the SSID of the access point
     ap.config(max_clients=10)             # set how many clients can connect to the network
