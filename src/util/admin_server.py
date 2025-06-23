@@ -22,8 +22,7 @@ def updateStops(stopsString):
 def updateWifi(wifiName, wifiPassword):
     saveCredentials(wifiName, wifiPassword)
     
-    connectWifi()
-
+    # connectWifi()
 
 def getStops():
     global stops

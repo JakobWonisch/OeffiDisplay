@@ -30,12 +30,13 @@ MicroPython: https://docs.micropython.org/en/latest/esp32/quickref.html#wlan
 
 ## TODO
 
-- fix too much memory used when loading departures
-- draw to oled display
+- select stop, direction and line
 - prevent duplicate display if only one departure is available
 
 ## Done
 
+- fix too much memory used when loading departures
+- draw to oled display
 - Store selected stations
 - Fetch stored station times
 - Display stored station times in pleasant loop
