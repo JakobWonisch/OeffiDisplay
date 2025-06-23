@@ -23,11 +23,15 @@ def connectWifi():
     
     ap.connect(name, password)
     
-    if ap.isconnected():
-        print(f"connected {name}")
-    else:
-        print(f"connection to {name} failed")
-    
+    while not ap.isconnected():
+        print(f"connection to {name} failed, retrying")
+        
+        # busy wait
+        c = 0
+        for i in range(100000):
+            c += 1
+        
+    print(f"connected {name}")
 
 def activateHotspot():
     ap = network.WLAN(network.WLAN.IF_STA)
@@ -44,6 +48,3 @@ def activateHotspot():
 def deactivateHotspot():
     ap = network.WLAN(network.WLAN.IF_AP) # create access-point interface
     ap.active(False)                       # activate the interface
-
-
-
