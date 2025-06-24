@@ -26,6 +26,14 @@ Display library: https://github.com/robert-hh/SH1106?tab=readme-ov-file
 Font rendering: https://github.com/peterhinch/micropython-font-to-py/tree/master
 MicroPython: https://docs.micropython.org/en/latest/esp32/quickref.html#wlan
 
+## MicroPython setup
+
+https://micropython.org/download/ESP32_GENERIC/
+
+```
+esptool.py erase_flash
+esptool.py --baud 460800 write_flash 0x1000 ESP32_GENERIC-20250415-v1.25.0.bin 
+```
 
 
 ## TODO
