@@ -24,15 +24,30 @@ def sendStops(sock):
     with open(f"{PERSISTENCE_PATH}/clean-stops.csv") as csvfile:
         first = True
         for x in csvfile:
-            row = x.split(";")
+            row = x.strip().split(";")
 
-            sock.send(f"""
-                {"" if first else ","}
-            {{
+            sock.send(f"""{"" if first else ","}{{
                 "name": "{row[1]}",
-                "id": "{row[0]}"
-            }}
-            """.encode())
+                "id": "{row[0]}",
+                "directions": [
+                    """.encode())
+            
+            index = 2
+            firstDirection = True
+            while index < len(row) - 1:
+                sock.send(f"""{"" if firstDirection else ","}{{
+                    "lineId": {row[index]},
+                    "lineName": "{row[index + 1]}",
+                    "directionId": {row[index + 2]},
+                    "directionName": "{row[index + 3]}"
+                }}""".encode())
+                
+                index += 4
+                firstDirection = False
+                
+            sock.send("""
+                ]
+            }""".encode())
             
             first = False
 

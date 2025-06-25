@@ -63,6 +63,8 @@ class Renderer:
         departures = sorted(list(filter(lambda x: x.line == line and x.trip == trip, self.departures)), key=lambda x: x.countdown)
         
         self.drawLine(textLine, self.departureToText(departures[self.departureNumber % len(departures)]))
+        
+        self.show()
     
     def departureToText(self, departure):
         if departure.line == REALTIME_MESSAGE_LINE_ID:
@@ -80,6 +82,9 @@ class Renderer:
         raise NotImplementedError("not implemented")
     
     def clear(self, textLine, text):
+        pass
+    
+    def show(self, textLine, text):
         pass
     
     
@@ -112,19 +117,22 @@ class DisplayRenderer(Renderer):
     def drawLine(self, line, texts):
         lineHeight = 16
         yOffset = 3
-        # TODO: render to display
         print("line " + str(line) + ": " + "/".join(texts))
         self.display.text(texts[0], 0, (line * 2) * lineHeight + yOffset)
-        self.display.text(texts[1], 0, (line * 2 + 1) * lineHeight + yOffset)
+        
+        if len(texts) > 1:
+            self.display.text(texts[1], 0, (line * 2 + 1) * lineHeight + yOffset)
         
         # Writer.set_textpos(self.display, 0, (line * 2) * lineHeight)
         # self.writer.printstring(texts[0])
         # Writer.set_textpos(self.display, 0, (line * 2 + 1) * lineHeight)
         # self.writer.printstring(texts[1])
         
-        self.display.show()
         
     def clear(self):
         self.display.fill(0)
+        
+    def show(self):
+        self.display.show()
 
 

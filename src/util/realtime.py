@@ -4,9 +4,8 @@ import asyncio
 import urequests
 from util.networking import connectWifi
 
-from constants import REALTIME_INTERVAL_S, REALTIME_MESSAGE_LINE_ID
+from constants import REALTIME_INTERVAL_S, REALTIME_MESSAGE_LINE_ID, WEBSERVER_UPTIME_AFTER_RESTART_S
 from util.persistence import loadCredentials, loadStops
-from util.renderer import DebugRenderer, DisplayRenderer
 
 class Departure:
     # trip is "H" (hin) or "R" (retour) to group vehicles of the same line with different destinations together
@@ -36,14 +35,12 @@ def get_realtime(stop_ids):
         print("no network connection")
         return []
 
-async def updateData():
-    # renderer = DebugRenderer()
-    renderer = DisplayRenderer()
-    
+async def updateData(renderer):
     # connectWifi()
+    await asyncio.sleep(WEBSERVER_UPTIME_AFTER_RESTART_S)
     
     while True:
-        stopsList = list(filter(lambda x: x != "", loadStops()))
+        stopsList = list(filter(lambda x: x["stopId"] != "", loadStops()))
         
         if stopsList is None or len(stopsList) == 0:
             renderer.updateDepartures([

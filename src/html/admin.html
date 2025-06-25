@@ -120,7 +120,7 @@
         }
 
         .new-station,
-        .station {
+        .station .header {
             display: flex;
             flex-direction: row;
             align-items: center;
@@ -128,6 +128,18 @@
             width: 100%;
             justify-content: space-between;
             margin-bottom: 0.5rem;
+        }
+
+        .station .directions .line label {
+            display: flex;
+            flex-direction: row;
+            gap: 1rem;
+            padding-left: 1rem;
+            align-items: center;
+        }
+
+        .station .directions .line label:hover {
+            background-color: #cccccc;
         }
 
         #station-picker {
@@ -209,9 +221,7 @@
     </style>
 
     <script>
-        const activeStations = [
-            "{{active-stations}}"
-        ];
+        const activeStations = "{{active-stations}}";
     </script>
 
     <script>
@@ -223,7 +233,7 @@
 
             const response = await fetch("/stops");
             stationList = await response.json();
-            console.log("loaded stations");
+            console.log("loaded stations: ", stationList);
 
             const sorted = stationList.sort((a, b) => a.name.localeCompare(b.name));
 
@@ -255,14 +265,19 @@
         class Stations {
             stationContainer;
             stationTemplate;
+            lineTemplate;
             stations = [];
             // name + id
+            directions = {};
+            // id -> lineId + direction
             
             constructor() {
                 const stationId = "stations";
                 this.stationContainer = document.getElementById(stationId);
                 const stationTemplateId = "template-station";
                 this.stationTemplate = document.getElementById(stationTemplateId);
+                const lineTemplateId = "template-line";
+                this.lineTemplate = document.getElementById(lineTemplateId);
             }
 
             addStation(stationId) {
@@ -304,6 +319,30 @@
                         this.rerender();
                     });
                     
+                    const directionsSelector = ".directions";
+                    const directionsElement = temp.querySelector(directionsSelector);
+                    
+                    directionsElement.innerHTML = "";
+
+                    for(const direction of station.directions) {
+                        const tempLine = this.lineTemplate.cloneNode(true);
+
+                        tempLine.classList.remove("template");
+                        tempLine.id = "";
+
+                        const checkboxSelector = "input[type=checkbox]";
+                        const checkboxElement = tempLine.querySelector(checkboxSelector);
+                        const labelSelector = ".direction";
+                        const labelElement = tempLine.querySelector(labelSelector);
+
+                        checkboxElement.dataset.line = `${direction.lineId}`;
+                        checkboxElement.dataset.direction = `${direction.directionId}`;
+
+                        labelElement.innerHTML = `${direction.lineName} - ${direction.directionName}`;
+
+                        directionsElement.appendChild(tempLine);
+                    }
+
                     this.stationContainer.appendChild(temp);
                 }
             }
@@ -361,9 +400,20 @@
             </ul>
 
             <li class="template station" id="template-station">
-                <span class="name"></span>
-                <button class="remove">Remove</button>
+                <div class="header">
+                    <span class="name"></span>
+                    <button class="remove">Remove</button>
+                </div>
+                <div class="directions">
+                </div>
             </li>
+
+            <div class="template line" id="template-line">
+                <label>
+                    <input type="checkbox" data-direction="">
+                    <span class="direction"></span>
+                </label>
+            </div>
 
             <div class="new-station">
                 <select placeholder="Station" id="station-picker">

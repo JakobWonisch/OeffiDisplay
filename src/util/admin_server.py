@@ -2,11 +2,13 @@ import asyncio
 # does not work on esp32
 # from datetime import datetime
 # replaced with
+import json
 from time import ticks_ms, ticks_diff
 # TODO: replace this with esp32 equivalent
 import socket
 
-from constants import WEBSERVER_PORT, WEBSERVER_UPTIME_AFTER_RESTART_S
+from constants import WEBSERVER_PORT, WEBSERVER_UPTIME_AFTER_RESTART_S, WEBSERVER_WIFI_NAME
+from external.umlaut import remove_umlaut
 from util.networking import activateHotspot, connectWifi, deactivateHotspot
 from util.persistence import loadStops, saveCredentials, saveStops
 from util.stops import get_stops, sendStops
@@ -37,28 +39,10 @@ def placeSelectedStopsInWebpage(page):
     stops = loadStops()
     placeholder = "\"{{active-stations}}\""
     
-    stopString = ", ".join([f"\"{x}\"" for x in stops])
+    stopString = json.dumps(stops)
     
     page = page.replace(placeholder, stopString)
 
-    return page
-
-def placeStopsInWebpage(page):
-    stops = getStops()
-    placeholder = "\"{{station-options}}\""
-    
-    stopString = ""
-    
-    for stop in stops:
-        stopString += f"""
-        {{
-            name: "{stop.name}",
-            id: "{stop.id}",
-        }},
-        """
-        
-    page = page.replace(placeholder, stopString)
-    
     return page
 
 def getWebpage():
@@ -115,7 +99,7 @@ def sendWebpage(conn, request):
     
     conn.sendall(response)
     
-async def serve():
+async def serve(renderer):
     activateHotspot()
     
     lastAccessMs = ticks_ms()
@@ -127,6 +111,17 @@ async def serve():
     s.listen(5)
 
     print("config server listening")
+    
+    renderer.clear()
+    renderer.drawLine(0, [
+        "WIFI:",
+        remove_umlaut(WEBSERVER_WIFI_NAME)
+    ])
+    renderer.drawLine(1, [
+        "IP:",
+        "192.168.0.1",
+    ])
+    renderer.show()
     
     while True:
         try:

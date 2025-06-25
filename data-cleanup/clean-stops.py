@@ -129,7 +129,7 @@ for diva in divaStops:
                 continue
             
             dText = stops[directions[d]][0]
-            r.extend([ l, lineName, d, dText])
+            r.extend([ l, lineName, d, dText.strip()])
     
     result.append(r)
 
