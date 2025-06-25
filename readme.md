@@ -38,11 +38,13 @@ esptool.py --baud 460800 write_flash 0x1000 ESP32_GENERIC-20250415-v1.25.0.bin
 
 ## TODO
 
-- select stop, direction and line
+- save and send directions with stops
+- filter for lines and directions
 - prevent duplicate display if only one departure is available
 
 ## Done
 
+- select stop, direction and line
 - fix too much memory used when loading departures
 - draw to oled display
 - Store selected stations

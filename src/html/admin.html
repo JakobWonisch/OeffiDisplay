@@ -299,6 +299,31 @@
                 this.stations = this.stations.filter(x => x.id != station.id);
             }
 
+            addDirection(stopId, lineId, directionId) {
+                let ds = this.directions[stopId];
+
+                if(ds == null) {
+                    ds = [];
+                }
+
+                ds.push({
+                    line: lineId,
+                    direction: directionId,
+                });
+
+                this.directions[stopId] = ds;
+            }
+
+            removeDirection(stopId, lineId, directionId) {
+                let ds = this.directions[stopId];
+
+                if(ds == null) {
+                    return;
+                }
+
+                this.directions[stopId] = ds.filter(d => d.line != lineId && d.direction != directionId);
+            }
+
             rerender() {
                 this.stationContainer.innerHTML = "";
 
@@ -337,6 +362,20 @@
 
                         checkboxElement.dataset.line = `${direction.lineId}`;
                         checkboxElement.dataset.direction = `${direction.directionId}`;
+                        checkboxElement.dataset.stop = `${direction.directionId}`;
+                        checkboxElement.addEventListener("change", (e) => {
+                            const d = direction.directionId;
+                            const l = direction.lineId;
+                            const s = station.id;
+                            
+                            if(e.target.checked) {
+                                this.addDirection(s, l, d);
+                            } else {
+                                this.removeDirection(s, l, d);
+                            }
+                            
+                            console.log("directions: ", this.directions);
+                        });
 
                         labelElement.innerHTML = `${direction.lineName} - ${direction.directionName}`;
 
@@ -351,7 +390,13 @@
             const updateId = "update-stations";
             const updateButton = document.getElementById(updateId);
             updateButton.addEventListener("click", () => {
-                const stationIds = window.stations.stations.map(x => x.id).join(",");
+                const stationIds = window.stations.stations.map(x => {
+                    const directions = this.stations.directions[x.id] ?? [];
+
+                    return `${x.id}+${directions.map(d => `${d.line}-${d.direction}`).join("-")}`
+                }).join(",");
+
+                console.log("stops: ", stationIds);
 
                 window.location = "?stops=" + stationIds;
             });
