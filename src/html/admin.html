@@ -127,6 +127,9 @@
             gap: 1rem;
             width: 100%;
             justify-content: space-between;
+        }
+
+        .station .directions {
             margin-bottom: 0.5rem;
         }
 
@@ -136,6 +139,7 @@
             gap: 1rem;
             padding-left: 1rem;
             align-items: center;
+            cursor: pointer;
         }
 
         .station .directions .line label:hover {
@@ -233,7 +237,6 @@
 
             const response = await fetch("/stops");
             stationList = await response.json();
-            console.log("loaded stations: ", stationList);
 
             const sorted = stationList.sort((a, b) => a.name.localeCompare(b.name));
 
@@ -246,9 +249,12 @@
                 optionsElement.appendChild(temp);
             }
 
-
             for(const s of activeStations) {
-                window.stations.addStation(s);
+                window.stations.addStation(s.stopId);
+
+                for(const d of s.directions) {
+                    window.stations.addDirection(s.stopId, d.lineId, d.directionId);
+                }
             }
 
             window.stations.rerender();
@@ -360,9 +366,7 @@
                         const labelSelector = ".direction";
                         const labelElement = tempLine.querySelector(labelSelector);
 
-                        checkboxElement.dataset.line = `${direction.lineId}`;
-                        checkboxElement.dataset.direction = `${direction.directionId}`;
-                        checkboxElement.dataset.stop = `${direction.directionId}`;
+                        checkboxElement.checked = (this.directions[station.id] ?? []).some(x => x.line == direction.lineId && x.direction == direction.directionId);
                         checkboxElement.addEventListener("change", (e) => {
                             const d = direction.directionId;
                             const l = direction.lineId;
@@ -373,8 +377,6 @@
                             } else {
                                 this.removeDirection(s, l, d);
                             }
-                            
-                            console.log("directions: ", this.directions);
                         });
 
                         labelElement.innerHTML = `${direction.lineName} - ${direction.directionName}`;
@@ -395,8 +397,6 @@
 
                     return `${x.id}+${directions.map(d => `${d.line}-${d.direction}`).join("-")}`
                 }).join(",");
-
-                console.log("stops: ", stationIds);
 
                 window.location = "?stops=" + stationIds;
             });
@@ -455,7 +455,7 @@
 
             <div class="template line" id="template-line">
                 <label>
-                    <input type="checkbox" data-direction="">
+                    <input type="checkbox">
                     <span class="direction"></span>
                 </label>
             </div>
