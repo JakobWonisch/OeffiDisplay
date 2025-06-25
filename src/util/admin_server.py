@@ -16,10 +16,30 @@ from util.stops import get_stops, sendStops
 webpage = None
 stops = None
 
+def stopStringToStruct(stopString):
+    plusSplit = stopString.split("+")
+    dashSplit = plusSplit[1].split("-")
+    directions = []
+    
+    index = 0
+    while index + 1 < len(dashSplit):
+        directions.append({
+            "lineId": dashSplit[index],
+            "directionId":  dashSplit[index + 1],
+        })
+        
+        index += 2
+    
+    return {
+        "stopId": plusSplit[0],
+        "directions": directions
+    }
+    
 def updateStops(stopsString):
     stops = stopsString.split(",")
+    stopStructs = list(map(stopStringToStruct, stops))
     
-    saveStops(stops)
+    saveStops(stopStructs)
 
 def updateWifi(wifiName, wifiPassword):
     saveCredentials(wifiName, wifiPassword)
