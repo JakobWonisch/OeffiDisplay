@@ -4,7 +4,7 @@ import asyncio
 import urequests
 from util.networking import connectWifi
 
-from constants import REALTIME_INTERVAL_S, REALTIME_MESSAGE_LINE_ID, WEBSERVER_UPTIME_AFTER_RESTART_S
+from constants import REALTIME_INTERVAL_S, REALTIME_MESSAGE_LINE_ID, REALTIME_PROXY_BASE_URL, WEBSERVER_UPTIME_AFTER_RESTART_S
 from util.persistence import loadCredentials, loadStops
 
 class Departure:
@@ -18,10 +18,17 @@ class Departure:
     def __str__(self):
         return str(self.line) + " " + str(self.direction) + "   " + str(self.countdown)
 
-def get_realtime(stop_ids):
-    params = '&'.join(map(lambda x: 'stopId=' + x, stop_ids))
+def encodeStop(stop):
+    directionString  = '-'.join(map(lambda x: f"{x["lineId"]}-{x["directionId"]}", stop["directions"]))
+    
+    return f"{stop["stopId"]}%2C{directionString}"
+
+def get_realtime(stopsList):
+    encodedStops = list(map(encodeStop, stopsList))
+    params = "stops=" + '%2C'.join(encodedStops)
+    
     try:
-        response = urequests.get(f"http://www.hierwonisch.at:9015/oeffi?{params}")
+        response = urequests.get(f"{REALTIME_PROXY_BASE_URL}/oeffi?{params}")
         
         if response.status_code != 200:
             return []
