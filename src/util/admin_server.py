@@ -68,16 +68,13 @@ def placeSelectedStopsInWebpage(page):
 def getWebpage():
     global webpage
 
-    # if webpage is None:
-    with open("html/admin.html") as f:
-        webpage = f.read()
+    if webpage is None:
+        with open("html/admin.html") as f:
+            webpage = f.read()
         
-    # webpage = placeStopsInWebpage(
-    #    placeSelectedStopsInWebpage(webpage)
-    #)
-    webpage = placeSelectedStopsInWebpage(webpage)
+    temp = placeSelectedStopsInWebpage(webpage)
     
-    return webpage.encode()
+    return temp.encode()
 
 def getAttribute(attribute, request):
     m1 = "?"
