@@ -21,7 +21,7 @@ class Departure:
 def encodeStop(stop):
     directionString  = '-'.join(map(lambda x: f"{x["lineId"]}-{x["directionId"]}", stop["directions"]))
     
-    return f"{stop["stopId"]}%2C{directionString}"
+    return f"{stop["stopId"]}%2B{directionString}"
 
 def get_realtime(stopsList):
     encodedStops = list(map(encodeStop, stopsList))
@@ -44,7 +44,10 @@ def get_realtime(stopsList):
 
 async def updateData(renderer):
     # connectWifi()
-    await asyncio.sleep(WEBSERVER_UPTIME_AFTER_RESTART_S)
+    # need to wait until wifi connection is triggered by admin server.
+    # requests just hanged without this.
+    safetyMarginSeconds = 2
+    await asyncio.sleep(WEBSERVER_UPTIME_AFTER_RESTART_S + safetyMarginSeconds)
     
     while True:
         stopsList = list(filter(lambda x: x["stopId"] != "", loadStops()))
