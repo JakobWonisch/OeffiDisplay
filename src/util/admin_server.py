@@ -116,6 +116,18 @@ def sendWebpage(conn, request):
     
     conn.sendall(response)
     
+def drawWifiInfo(renderer, countdown):
+    renderer.clear()
+    renderer.drawLine(0, [
+        f"WIFI{'' if countdown is None else ('(' + str(countdown) + 's)')}:",
+        remove_umlaut(WEBSERVER_WIFI_NAME)
+    ])
+    renderer.drawLine(1, [
+        "IP:",
+        "192.168.0.1",
+    ])
+    renderer.show()
+    
 async def serve(renderer):
     activateHotspot()
     
@@ -129,16 +141,7 @@ async def serve(renderer):
 
     print("config server listening")
     
-    renderer.clear()
-    renderer.drawLine(0, [
-        "WIFI:",
-        remove_umlaut(WEBSERVER_WIFI_NAME)
-    ])
-    renderer.drawLine(1, [
-        "IP:",
-        "192.168.0.1",
-    ])
-    renderer.show()
+    drawWifiInfo(renderer, None)
     
     while True:
         try:
@@ -148,7 +151,10 @@ async def serve(renderer):
         except:
             # print("no connection")
             currentMs = ticks_ms()
-            if ticks_diff(currentMs, lastAccessMs) / 1000 >= WEBSERVER_UPTIME_AFTER_RESTART_S:
+            diff = ticks_diff(currentMs, lastAccessMs) / 1000
+            drawWifiInfo(renderer, round(WEBSERVER_UPTIME_AFTER_RESTART_S - diff))
+            
+            if diff >= WEBSERVER_UPTIME_AFTER_RESTART_S:
                 # TODO: enable low power sleep mode for update loop
                 print("closing down config server")
                 s.close()
