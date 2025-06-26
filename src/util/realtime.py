@@ -2,7 +2,7 @@ import asyncio
 # does not work on esp32
 # import requests
 import urequests
-from util.networking import connectWifi
+from util.networking import connectWifi, wifiConnected
 
 from constants import REALTIME_INTERVAL_S, REALTIME_MESSAGE_LINE_ID, REALTIME_PROXY_BASE_URL, WEBSERVER_UPTIME_AFTER_RESTART_S
 from util.persistence import loadCredentials, loadStops
@@ -43,13 +43,13 @@ def get_realtime(stopsList):
         return []
 
 async def updateData(renderer):
-    # connectWifi()
-    # need to wait until wifi connection is triggered by admin server.
-    # requests just hanged without this.
-    safetyMarginSeconds = 2
-    await asyncio.sleep(WEBSERVER_UPTIME_AFTER_RESTART_S + safetyMarginSeconds)
+    await asyncio.sleep(WEBSERVER_UPTIME_AFTER_RESTART_S)
     
     while True:
+        if not wifiConnected():
+            await asyncio.sleep(REALTIME_INTERVAL_S)
+            continue
+        
         stopsList = list(filter(lambda x: x["stopId"] != "", loadStops()))
         
         if stopsList is None or len(stopsList) == 0:

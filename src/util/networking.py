@@ -43,6 +43,11 @@ def connectWifi(renderer):
         renderer.drawLine(0, [remove_umlaut(name[:DISPLAY_CHARACTERS]), "connected!"])
         renderer.show()
 
+def wifiConnected():
+    ap = network.WLAN(network.WLAN.IF_STA)
+    
+    return ap.isconnected()
+
 def activateHotspot():
     ap = network.WLAN(network.WLAN.IF_STA)
     ap.active(False)
