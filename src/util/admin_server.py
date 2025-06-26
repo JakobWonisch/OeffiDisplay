@@ -153,7 +153,7 @@ async def serve(renderer):
                 print("closing down config server")
                 s.close()
                 deactivateHotspot()
-                connectWifi()
+                connectWifi(renderer)
                 return
                 
             await asyncio.sleep(1)

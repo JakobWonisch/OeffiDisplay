@@ -1,8 +1,9 @@
 import network
-from constants import WEBSERVER_WIFI_NAME
+from constants import DISPLAY_CHARACTERS, WEBSERVER_WIFI_NAME
+from external.umlaut import remove_umlaut
 from util.persistence import loadCredentials
 
-def connectWifi():
+def connectWifi(renderer):
     credentials = loadCredentials()
     
     if credentials is None:
@@ -26,12 +27,21 @@ def connectWifi():
     while not ap.isconnected():
         print(f"connection to {name} failed, retrying")
         
+        if renderer is not None:
+            renderer.clear()
+            renderer.drawLine(0, ["connecting to", remove_umlaut(name[:DISPLAY_CHARACTERS])])
+            renderer.show()
+        
         # busy wait
         c = 0
         for i in range(100000):
             c += 1
         
     print(f"connected {name}")
+    if renderer is not None:
+        renderer.clear()
+        renderer.drawLine(0, [remove_umlaut(name[:DISPLAY_CHARACTERS]), "connected!"])
+        renderer.show()
 
 def activateHotspot():
     ap = network.WLAN(network.WLAN.IF_STA)

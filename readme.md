@@ -38,11 +38,10 @@ esptool.py --baud 460800 write_flash 0x1000 ESP32_GENERIC-20250415-v1.25.0.bin
 
 ## TODO
 
-- filter for lines and directions
-- prevent duplicate display if only one departure is available
-
 ## Done
 
+- prevent duplicate display if only one departure is available
+- filter for lines and directions
 - fix admin page freezing when sending stops again
 - save and send directions with stops
 - select stop, direction and line
