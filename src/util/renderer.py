@@ -43,6 +43,12 @@ class Renderer:
         self.clear()
         
         if len(self.lines) <= self.page * 2:
+            self.clear()
+            self.drawLine(0, [
+                "No departures",
+                "available",
+                ])
+            self.show()
             return
         
         self.renderDepartureForLine(self.lines[self.page * 2], 0)
@@ -68,7 +74,7 @@ class Renderer:
     
     def departureToText(self, departure):
         if departure.line == REALTIME_MESSAGE_LINE_ID:
-            return [departure.direction[:DISPLAY_CHARACTERS]]
+            return departure.direction[:DISPLAY_CHARACTERS]
 
         countdown = departure.countdown if departure.countdown > 0 else "*"
         direction = remove_umlaut(departure.direction)
