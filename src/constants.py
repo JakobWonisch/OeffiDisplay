@@ -1,7 +1,7 @@
 
 WEBSERVER_WIFI_NAME = "Öffi Display"
 WEBSERVER_PORT = 80
-WEBSERVER_UPTIME_AFTER_RESTART_S = 120 # after this time the hotspot is shut down and wifi connection is established
+WEBSERVER_UPTIME_AFTER_RESTART_S = 90 # after this time the hotspot is shut down and wifi connection is established
 PERSISTENCE_PATH = "./data"
 PERSISTENCE_STOPS_NAME = "stops.json"
 PERSISTENCE_CREDENTIALS_NAME = "wifi.json"
