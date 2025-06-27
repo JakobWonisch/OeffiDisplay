@@ -2,8 +2,11 @@ import network
 from constants import DISPLAY_CHARACTERS, WEBSERVER_WIFI_NAME
 from external.umlaut import remove_umlaut
 from util.persistence import loadCredentials
+from util.renderer import getRenderer
 
-def connectWifi(renderer):
+def connectWifi():
+    renderer = getRenderer()
+    
     credentials = loadCredentials()
     
     if credentials is None:

@@ -1,6 +1,7 @@
 import asyncio
 # does not work on esp32
 # import requests
+from util.renderer import getRenderer
 import urequests
 from util.networking import connectWifi, wifiConnected
 
@@ -42,8 +43,8 @@ def get_realtime(stopsList):
         print("no network connection")
         return []
 
-async def updateData(renderer):
-    await asyncio.sleep(WEBSERVER_UPTIME_AFTER_RESTART_S)
+async def updateData():
+    renderer = getRenderer()
     
     while True:
         if not wifiConnected():

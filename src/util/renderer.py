@@ -136,3 +136,11 @@ class DisplayRenderer(Renderer):
         self.display.show()
 
 
+# global reference
+# renderer = DebugRenderer()
+renderer = DisplayRenderer()
+
+def getRenderer():
+    global renderer
+    
+    return renderer
