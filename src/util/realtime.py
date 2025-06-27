@@ -54,14 +54,12 @@ async def updateData():
         stopsList = list(filter(lambda x: x["stopId"] != "", loadStops()))
         
         if stopsList is None or len(stopsList) == 0:
-            renderer.updateDepartures([
-                Departure(
-                    REALTIME_MESSAGE_LINE_ID,
-                    "Keine Station ausgewählt",
-                    "H",
-                    0
-                )
-            ])
+            renderer.clear()
+            renderer.drawLine(0, [
+                    "Keine Station",
+                    "ausgewaehlt",
+                ])
+            renderer.show()
         else:
             departures = get_realtime(stopsList)
             renderer.updateDepartures(departures)
