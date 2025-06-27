@@ -58,6 +58,7 @@ with open(f"wienerlinien-ogd-fahrwegverlaeufe.csv", newline='') as csvfile:
             
             lineId = row[0]
             
+            patternId = int(row[1])
             seqCount = int(row[2])
             stopId = row[3]
             direction = row[4]
@@ -69,23 +70,33 @@ with open(f"wienerlinien-ogd-fahrwegverlaeufe.csv", newline='') as csvfile:
                 stopLines[stopId] = [ lineId ]
             
             # collect directions
-            if direction == "1":
-                working = workingLineStopsA
-            elif direction == "2":
-                working = workingLineStopsB
-            else:
+            if direction != "1" or patternId != 1:
                 continue
             
-            if lineId in working:
-                if working[lineId]["seqCount"] >= seqCount:
-                    # no new final station discovered
-                    continue
+            if lineId in workingLineStopsA:
+                if workingLineStopsA[lineId]["seqCount"] < seqCount:
+                    workingLineStopsA[lineId] = {
+                        "stopId": stopId,
+                        "seqCount": seqCount,
+                    }
+            else:
+                workingLineStopsA[lineId] = {
+                    "stopId": stopId,
+                    "seqCount": seqCount,
+                }
                 
-                
-            working[lineId] = {
-                "stopId": stopId,
-                "seqCount": seqCount,
-            }
+            if lineId in workingLineStopsB:
+                if workingLineStopsB[lineId]["seqCount"] > seqCount:
+                    workingLineStopsB[lineId] = {
+                        "stopId": stopId,
+                        "seqCount": seqCount,
+                    }
+            else:
+                workingLineStopsB[lineId] = {
+                    "stopId": stopId,
+                    "seqCount": seqCount,
+                }
+                    
             
 for line in workingLineStopsA:
     lineDirections[line] = {

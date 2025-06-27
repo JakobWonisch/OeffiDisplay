@@ -68,7 +68,7 @@ class Renderer:
     
     def departureToText(self, departure):
         if departure.line == REALTIME_MESSAGE_LINE_ID:
-            return departure.direction[:DISPLAY_CHARACTERS]
+            return [departure.direction[:DISPLAY_CHARACTERS]]
 
         countdown = departure.countdown if departure.countdown > 0 else "*"
         direction = remove_umlaut(departure.direction)

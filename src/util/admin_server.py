@@ -20,6 +20,10 @@ stops = None
 
 def stopStringToStruct(stopString):
     plusSplit = stopString.split("+")
+    
+    if len(plusSplit) < 2:
+        return None
+    
     dashSplit = plusSplit[1].split("-")
     directions = []
     
@@ -39,7 +43,7 @@ def stopStringToStruct(stopString):
     
 def updateStops(stopsString):
     stops = stopsString.split(",")
-    stopStructs = list(map(stopStringToStruct, stops))
+    stopStructs = list(filter(lambda x: x is not None, map(stopStringToStruct, stops)))
     
     saveStops(stopStructs)
 
