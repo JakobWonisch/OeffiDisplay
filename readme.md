@@ -38,6 +38,8 @@ esptool.py --baud 460800 write_flash 0x1000 ESP32_GENERIC-20250415-v1.25.0.bin
 
 ## TODO
 
+- fix westbahnhof with stopid 36 not working
+
 ## Done
 
 - prevent duplicate display if only one departure is available
