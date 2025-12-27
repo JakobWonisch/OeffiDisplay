@@ -106,6 +106,7 @@ class DisplayRenderer(Renderer):
 
         self.display.contrast(255)
         self.display.invert(False)
+        self.display.flip(True)
 
         self.display.sleep(False)
         self.display.fill(0)
