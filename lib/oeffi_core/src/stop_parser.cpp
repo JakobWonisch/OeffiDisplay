@@ -2,11 +2,24 @@
 
 #include <ArduinoJson.h>
 #include <algorithm>
+#include <cctype>
 #include <set>
 
 namespace oeffi {
 
 namespace {
+
+bool isAllDigits(const std::string& s) {
+    if (s.empty()) {
+        return false;
+    }
+    for (unsigned char c : s) {
+        if (!std::isdigit(c)) {
+            return false;
+        }
+    }
+    return true;
+}
 
 std::vector<std::string> split(const std::string& s, char delim) {
     std::vector<std::string> parts;
@@ -35,19 +48,25 @@ std::vector<StopConfig> parseStopsQuery(const std::string& query) {
         if (token.empty()) {
             continue;
         }
-        auto plusPos = token.find('+');
-        if (plusPos == std::string::npos || plusPos == 0) {
+        // WebServer URL-decodes '+' in query strings into ' ', so accept both.
+        auto sepPos = token.find_first_of("+ ");
+        if (sepPos == std::string::npos || sepPos == 0) {
+            continue;
+        }
+
+        std::string stopId = token.substr(0, sepPos);
+        if (!isAllDigits(stopId)) {
             continue;
         }
 
         StopConfig stop;
-        stop.stopId = token.substr(0, plusPos);
-        std::string dirPart = token.substr(plusPos + 1);
+        stop.stopId = std::move(stopId);
+        std::string dirPart = token.substr(sepPos + 1);
 
         if (!dirPart.empty()) {
             auto dashParts = split(dirPart, '-');
             for (size_t i = 0; i + 1 < dashParts.size(); i += 2) {
-                if (!dashParts[i].empty() && !dashParts[i + 1].empty()) {
+                if (isAllDigits(dashParts[i]) && isAllDigits(dashParts[i + 1])) {
                     stop.directions.push_back({dashParts[i], dashParts[i + 1]});
                 }
             }
@@ -94,19 +113,19 @@ std::vector<StopConfig> stopsFromJson(const std::string& json) {
     }
 
     for (JsonObjectConst obj : arr) {
-        const char* stopId = obj["stopId"] | "";
-        if (stopId[0] == '\0') {
+        std::string stopId = obj["stopId"] | "";
+        if (!isAllDigits(stopId)) {
             continue;
         }
         StopConfig s;
-        s.stopId = stopId;
+        s.stopId = std::move(stopId);
         JsonArrayConst dirs = obj["directions"].as<JsonArrayConst>();
         if (!dirs.isNull()) {
             for (JsonObjectConst dObj : dirs) {
-                const char* lineId = dObj["lineId"] | "";
-                const char* dirId = dObj["directionId"] | "";
-                if (lineId[0] != '\0' && dirId[0] != '\0') {
-                    s.directions.push_back({lineId, dirId});
+                std::string lineId = dObj["lineId"] | "";
+                std::string dirId = dObj["directionId"] | "";
+                if (isAllDigits(lineId) && isAllDigits(dirId)) {
+                    s.directions.push_back({std::move(lineId), std::move(dirId)});
                 }
             }
         }

@@ -21,6 +21,19 @@ void test_parse_stops_query() {
     TEST_ASSERT_EQUAL(1, stops[1].directions.size());
     TEST_ASSERT_EQUAL_STRING("301", stops[1].directions[0].lineId.c_str());
     TEST_ASSERT_EQUAL_STRING("1", stops[1].directions[0].directionId.c_str());
+
+    // WebServer decodes '+' to ' ' in query parameters
+    auto decoded = parseStopsQuery("433 276-1-472-2,4411 301-1");
+    TEST_ASSERT_EQUAL(2, decoded.size());
+    TEST_ASSERT_EQUAL_STRING("433", decoded[0].stopId.c_str());
+    TEST_ASSERT_EQUAL(2, decoded[0].directions.size());
+    TEST_ASSERT_EQUAL_STRING("4411", decoded[1].stopId.c_str());
+
+    // Reject non-numeric / script-injection payloads
+    auto injected = parseStopsQuery("</script><script>alert(1)</script>+1-2,433+<img src=x>-1");
+    TEST_ASSERT_EQUAL(1, injected.size());
+    TEST_ASSERT_EQUAL_STRING("433", injected[0].stopId.c_str());
+    TEST_ASSERT_EQUAL(0, injected[0].directions.size());
 }
 
 void test_stops_json_roundtrip() {
