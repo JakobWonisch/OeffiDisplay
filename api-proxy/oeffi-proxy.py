@@ -7,6 +7,8 @@ import requests
 
 app = Flask(__name__)
 
+WIENER_LINIEN_MONITOR_URL = 'https://www.wienerlinien.at/ogd_realtime/monitor'
+
 
 def stopStringToStruct(stopString):
     plusSplit = stopString.split("+")
@@ -34,8 +36,16 @@ def getStops(stopsString):
 
 @app.route("/oeffi", methods=["GET"])
 def proxyOeffi():
-    stopString = request.args.to_dict(flat=False).get('stops')
-    stops = getStops(stopString[0])
+    stopString = request.args.get('stops')
+    
+    if not stopString:
+        return {"error": "missing stops parameter"}, 400
+    
+    try:
+        stops = getStops(stopString)
+    except IndexError:
+        app.logger.warning("invalid stops parameter: %s", stopString)
+        return {"error": "invalid stops parameter"}, 400
     
     stopIds = list(map(lambda x: x["stopId"], stops))
     directions = {}
@@ -43,15 +53,24 @@ def proxyOeffi():
         directions[stop["stopId"]] = stop["directions"]
     
     data = { "stopId": stopIds, "aArea": 1,  }
-    response = requests.get('https://www.wienerlinien.at/ogd_realtime/monitor?', params=data)
+    try:
+        response = requests.get(WIENER_LINIEN_MONITOR_URL, params=data, timeout=10)
+        response.raise_for_status()
+        j = response.json()
+    except (requests.RequestException, ValueError):
+        app.logger.exception("Wiener Linien request failed for stops %s", stopString)
+        return {"error": "Wiener Linien request failed"}, 502
     
-    if response.status_code != 200:
-        return []
+    message = j.get("message") or {}
+    if message.get("messageCode") != 1:
+        app.logger.warning("Wiener Linien message for stops %s: %s", stopString, message)
+    
+    monitors = (j.get("data") or {}).get("monitors")
+    if monitors is None:
+        app.logger.error("Wiener Linien response without monitors for stops %s: %s", stopString, message)
+        return {"error": "Wiener Linien response without monitors"}, 502
 
     result = []
-
-    j = response.json()
-    monitors = j["data"]["monitors"]
     
     # find diva for stop to filter out unnecessary directions
     divas = {}
@@ -75,7 +94,6 @@ def proxyOeffi():
             continue
         
         lines = directions[str(stop)]
-        print(lines)
         
         for l in m["lines"]:
             lId = str(l["lineId"])
