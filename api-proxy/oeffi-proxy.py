@@ -93,7 +93,7 @@ def proxyOeffi():
         app.logger.error("Wiener Linien response without monitors for stops %s: %s", stopString, message)
         return {"error": "Wiener Linien response without monitors"}, 502
 
-    # (line, trip) -> towards and countdowns, merged across all platforms of a station
+    # (diva, line, trip, towards) -> countdowns, merged across all platforms of a station
     lineDepartures = {}
     
     # fallback for stop ids missing from stop-divas.csv: find their diva in the response
@@ -120,23 +120,23 @@ def proxyOeffi():
             if not isWanted:
                 continue
             
-            entry = lineDepartures.setdefault((l["name"], l["direction"]), {"towards": l["towards"], "countdowns": []})
+            countdowns = lineDepartures.setdefault((diva, l["name"], l["direction"], l["towards"]), [])
             
             for d in l["departures"].get("departure", []):
-                entry["countdowns"].append(d["departureTime"]["countdown"])
+                countdowns.append(d["departureTime"]["countdown"])
 
     result = []
-    for (line, trip), entry in lineDepartures.items():
+    for (diva, line, trip, towards), allCountdowns in lineDepartures.items():
         # the same vehicle can be listed for several platforms of a station, at most a minute apart
         countdowns = []
-        for countdown in sorted(entry["countdowns"]):
+        for countdown in sorted(allCountdowns):
             if not countdowns or countdown - countdowns[-1] > 1:
                 countdowns.append(countdown)
         
         for countdown in countdowns[:2]:
             result.append({
                 "line": line,
-                "direction": entry["towards"],
+                "direction": towards,
                 "trip": trip,
                 "countdown": countdown
                 })
