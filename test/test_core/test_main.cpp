@@ -208,6 +208,9 @@ void test_semver_comparison() {
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "1.0.1"));
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "v1.1.0"));
     TEST_ASSERT_TRUE(isNewerVersion("v1.9.9", "v2.0.0"));
+    TEST_ASSERT_TRUE(isNewerVersion("1.0.0-rc1", "1.0.0"));
+    TEST_ASSERT_TRUE(isNewerVersion("0.0.0-dev", "v0.0.0"));
+    TEST_ASSERT_FALSE(isNewerVersion("1.0.0", "1.0.0-rc1"));
     TEST_ASSERT_FALSE(isNewerVersion("1.0.0", "1.0.0"));
     TEST_ASSERT_FALSE(isNewerVersion("1.2.0", "v1.1.9"));
     TEST_ASSERT_FALSE(isNewerVersion("1.0.0", "not-a-version"));

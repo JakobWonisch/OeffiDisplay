@@ -50,8 +50,12 @@ SemVer parseSemVer(const std::string& tag) {
     }
 
     // Allow end-of-string or pre-release/build suffix (-beta, +build)
-    if (pos < tag.size() && tag[pos] != '-' && tag[pos] != '+') {
-        return v;
+    if (pos < tag.size()) {
+        if (tag[pos] == '-') {
+            v.prerelease = true;
+        } else if (tag[pos] != '+') {
+            return v;
+        }
     }
 
     v.valid = true;
@@ -70,7 +74,11 @@ bool isNewerVersion(const std::string& current, const std::string& candidate) {
     if (cand.minor != cur.minor) {
         return cand.minor > cur.minor;
     }
-    return cand.patch > cur.patch;
+    if (cand.patch != cur.patch) {
+        return cand.patch > cur.patch;
+    }
+    // Stable release is newer than a matching prerelease (e.g., 1.0.0 > 1.0.0-rc1)
+    return cur.prerelease && !cand.prerelease;
 }
 
 JsonDocument makeGitHubReleaseFilter() {
