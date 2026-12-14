@@ -41,7 +41,8 @@ Stop selection wire format: `stopId+lineId-directionId[-lineId-directionId...]`,
 - Paths are relative to the device filesystem root (`./data`, `html/...`), i.e. the contents of `src/` are copied
   to the ESP32 root.
 - `src/external/` is vendored third-party code (SH1106 driver, font writer, generated Helvetica font); avoid editing.
-- `src/data/wifi.json` holds real credentials once configured; never commit real values.
+- `src/data/wifi.json` holds wifi credentials; it is gitignored and created by `saveCredentials` on first save.
+  `loadCredentials` returns `None` if it is missing.
 - Code style: camelCase functions, 4-space indent, no tests or linter configured.
 
 ## Running / checking

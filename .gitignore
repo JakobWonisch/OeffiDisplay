@@ -2,6 +2,7 @@ SH1106
 venv
 MicroPython/*
 font/*
+src/data/wifi.json
 
 !SH1106/sh1106.py
 !font/micropython-font-to-py/writer/writer.py
