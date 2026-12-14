@@ -19,7 +19,9 @@ Wiener Linien realtime API  <--  api-proxy (Flask, Docker)  <--  ESP32 (MicroPyt
    `src/util/realtime.py` polls the proxy every `REALTIME_INTERVAL_S` seconds.
 3. **Proxy** (`api-proxy/oeffi-proxy.py`): the ESP32 doesn't have enough RAM for the full Wiener Linien response, so
    the proxy queries `https://www.wienerlinien.at/ogd_realtime/monitor`, keeps only the wanted line/direction pairs
-   and returns at most 2 departures each as a small JSON list (`line`, `direction`, `trip`, `countdown`).
+   and returns at most 2 departures each as a small JSON list (`line`, `direction`, `trip`, `countdown`). Stations are
+   queried by DIVA (`api-proxy/stop-divas.csv` maps the selected stop id to its station), because the API only returns
+   platforms that currently have departures.
 4. **Rendering** (`src/util/renderer.py`): departures are grouped by line + trip, shown two per page, cycling
    through the next departures and then the next page. Umlauts are transliterated (ä -> ae) because the built-in
    font is ASCII only.
@@ -56,6 +58,8 @@ cd data-cleanup
 python clean-stops.py
 cp clean-stops.csv ../src/data/clean-stops.csv
 ```
+
+This also regenerates `api-proxy/stop-divas.csv` (redeploy the proxy afterwards).
 
 Each output row is `stopId;stopName;lineId;lineName;directionId;directionName;...` (one stop per DIVA, with each
 line's two end stations as direction names).

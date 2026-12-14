@@ -8,7 +8,8 @@ ESP32 + SH1106 OLED desk display showing live Wiener Linien departures for selec
 
 - `src/` — MicroPython firmware (runs on the device, not on CPython).
 - `api-proxy/` — Flask service that trims the Wiener Linien realtime API response for the ESP32. Deployed with Docker.
-- `data-cleanup/` — offline CPython script turning Wiener Linien OGD CSVs into `src/data/clean-stops.csv`.
+- `data-cleanup/` — offline CPython script turning Wiener Linien OGD CSVs into `src/data/clean-stops.csv` and
+  `api-proxy/stop-divas.csv`.
 
 `model/` holds STL files for the 3D-printed housing; `http/` holds a sample API request.
 
@@ -30,6 +31,10 @@ ESP32 + SH1106 OLED desk display showing live Wiener Linien departures for selec
 
 Stop selection wire format: `stopId+lineId-directionId[-lineId-directionId...]`, comma-separated per stop. The parser
 `stopStringToStruct` is duplicated in `admin_server.py` and `api-proxy/oeffi-proxy.py`; keep both in sync.
+
+The stop id is one representative platform (RBL) per station. The Wiener Linien API only returns monitors for platforms
+with current departures, so the proxy maps stop id -> DIVA via `api-proxy/stop-divas.csv` and queries `diva=`; stop
+ids missing from that file fall back to `stopId=...&aArea=1`.
 
 ## Constraints and gotchas
 
