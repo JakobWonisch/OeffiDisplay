@@ -6,7 +6,7 @@ import urequests
 from util.networking import connectWifi, wifiConnected
 
 from constants import REALTIME_INTERVAL_S, REALTIME_MESSAGE_LINE_ID, REALTIME_PROXY_BASE_URL, WEBSERVER_UPTIME_AFTER_RESTART_S
-from util.persistence import loadCredentials, loadStops
+from util.persistence import loadCredentials, loadDisplayMode, loadStops
 
 class Departure:
     # trip is "H" (hin) or "R" (retour) to group vehicles of the same line with different destinations together
@@ -62,7 +62,7 @@ async def updateData():
             renderer.show()
         else:
             departures = get_realtime(stopsList)
-            renderer.updateDepartures(departures)
+            renderer.updateDepartures(departures, loadDisplayMode())
             
         # TODO: use low power mode of esp32
         await asyncio.sleep(REALTIME_INTERVAL_S)

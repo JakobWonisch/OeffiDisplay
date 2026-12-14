@@ -12,7 +12,7 @@ from constants import WEBSERVER_PORT, WEBSERVER_UPTIME_AFTER_RESTART_S, WEBSERVE
 from external.umlaut import remove_umlaut
 from util.renderer import getRenderer
 from util.networking import activateHotspot, connectWifi, deactivateHotspot
-from util.persistence import loadStops, saveCredentials, saveStops
+from util.persistence import loadDisplayMode, loadStops, saveCredentials, saveDisplayMode, saveStops
 from util.stops import get_stops, sendStops
 
 webpage = None
@@ -52,6 +52,9 @@ def updateWifi(wifiName, wifiPassword):
     
     # connectWifi()
 
+def updateDisplayMode(displayMode):
+    saveDisplayMode(displayMode)
+
 def getStops():
     global stops
     
@@ -71,6 +74,11 @@ def placeSelectedStopsInWebpage(page):
 
     return page
 
+def placeDisplayModeInWebpage(page):
+    displayMode = loadDisplayMode()
+    placeholder = "{{display-mode}}"
+    return page.replace(placeholder, displayMode)
+
 def getWebpage():
     global webpage
 
@@ -79,6 +87,7 @@ def getWebpage():
             webpage = f.read()
         
     temp = placeSelectedStopsInWebpage(webpage)
+    temp = placeDisplayModeInWebpage(temp)
     
     return temp.encode()
 
@@ -108,6 +117,11 @@ def sendWebpage(conn, request):
     
     if wifiName is not None and wifiPassword is not None:
         updateWifi(wifiName, wifiPassword)
+
+    displayMode = getAttribute("displayMode=", request)
+
+    if displayMode is not None:
+        updateDisplayMode(displayMode)
     
     
     try:
