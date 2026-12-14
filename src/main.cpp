@@ -140,6 +140,13 @@ void loop() {
         }
 
         case AppMode::RUNNING: {
+            if (adminServer.wasStartRequested()) {
+                adminServer.resetStartRequested();
+                delay(300);  // Allow startup.html response to flush
+                enterWifiConnecting();
+                break;
+            }
+
             if (!networking::isWifiConnected()) {
                 Serial.println("[main] Wi-Fi lost; reconnecting...");
                 mode = AppMode::WIFI_CONNECTING;
