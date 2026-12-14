@@ -499,6 +499,40 @@
             <h2>Anzeige starten</h2>
             <a href="/start" class="update">Starten</a>
         </div>
+
+        <div class="section">
+            <h2>Firmware</h2>
+            <p id="fw-version">Version: ...</p>
+            <button type="button" class="update" id="check-ota">Nach Update suchen</button>
+            <p id="ota-status"></p>
+        </div>
     </div>
+    <script>
+        window.addEventListener("load", async () => {
+            const fwEl = document.getElementById("fw-version");
+            const statusEl = document.getElementById("ota-status");
+            const btn = document.getElementById("check-ota");
+            try {
+                const r = await fetch("/ota/status");
+                if (r.ok) {
+                    const data = await r.json();
+                    fwEl.textContent = "Version: v" + data.version;
+                }
+            } catch (_) {}
+            btn.addEventListener("click", async () => {
+                btn.disabled = true;
+                statusEl.textContent = "Suche nach Update...";
+                try {
+                    const r = await fetch("/ota/check", { method: "POST" });
+                    const data = await r.json();
+                    statusEl.textContent = data.message || "Fertig";
+                } catch (e) {
+                    statusEl.textContent = "Fehler bei der Update-Prüfung";
+                } finally {
+                    btn.disabled = false;
+                }
+            });
+        });
+    </script>
 </body>
 </html>

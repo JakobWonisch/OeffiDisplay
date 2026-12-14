@@ -1,0 +1,18 @@
+#pragma once
+
+#include <Arduino.h>
+#include <string>
+#include <vector>
+
+#include "oeffi_types.h"
+
+namespace persistence {
+
+std::vector<oeffi::StopConfig> loadStops();
+std::string loadStopsJson();
+void saveStops(const std::vector<oeffi::StopConfig>& stops);
+
+bool loadWifiCredentials(String& outSsid, String& outPassword);
+void saveWifiCredentials(const String& ssid, const String& password);
+
+}  // namespace persistence

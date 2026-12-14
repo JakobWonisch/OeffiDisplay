@@ -1,57 +1,55 @@
-# Setup
+# Öffi Display
 
-To set up the wifi connection and stops the Öffi Display exposes a wifi hotspot and web server in the first few minutes
-after startup.
+ESP32 firmware (C++ / PlatformIO) for displaying live Wiener Linien departures on an SH1106 128×64 OLED display.
+
+## Setup
+
+On startup the Öffi Display exposes a Wi-Fi hotspot and admin web server for 90 seconds (and stays open once a browser connects):
 
 1. Turn on the Öffi Display by plugging it in
-2. Connect to the "Öffi Display" wifi hotspot
-3. Navigate to "http://192.168.0.1" in your browser
-4. Update stations and wifi settings
+2. Connect to the `Öffi Display` Wi-Fi hotspot
+3. Navigate to `http://192.168.0.1` in your browser
+4. Select stations/lines and Wi-Fi settings, then click **Starten**
 
-# Development
+Once connected to Wi-Fi, the admin UI remains accessible on your LAN at `http://oeffi.local`.
 
-Python setup:
+## Architecture
 
+- **Direct Wiener Linien HTTPS polling:** Queries `https://www.wienerlinien.at/ogd_realtime/monitor` directly using `ArduinoJson` streaming filters, eliminating the need for the external Flask proxy in `api-proxy/`.
+- **Embedded compressed assets:** `scripts/embed_assets.py` bundles `assets/admin.html`, `assets/startup.html` (gzipped), and `assets/clean-stops.csv` (converted to `stops.json.gz`, ~62 KB) directly into the firmware binary.
+- **Auto-pull OTA updates:** Checks GitHub Releases (`JakobWonisch/OeffiDisplay`) 15 seconds after connecting to Wi-Fi and every 6 hours thereafter (or on demand from the admin page). If a newer SemVer release tag (`vX.Y.Z`) contains a `firmware.bin` asset, it downloads, flashes to the inactive OTA partition (`partitions.csv`), and reboots with automatic rollback protection.
+
+## Development (PlatformIO)
+
+Install [PlatformIO](https://platformio.org/) (`pip install platformio` or the VS Code extension):
+
+```bash
+# Build ESP32 firmware
+pio run -e esp32dev
+
+# Flash over USB
+pio run -e esp32dev -t upload
+
+# Serial monitor
+pio device monitor
+
+# Run native unit tests on host
+pio test -e native
 ```
-python -m venv venv
-# activate venv
-# linux
-source venv/bin/activate
-pip install -r requirements.txt
-# use Thonny or similar to deploy to ESP32
+
+### Publishing an OTA Update
+
+Tag a new SemVer release and push it:
+
+```bash
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
+The GitHub Actions workflow (`.github/workflows/firmware.yml`) builds `firmware.bin` with `-DFIRMWARE_VERSION="1.0.1"` and attaches it to the GitHub Release. Deployed displays will automatically pull and install it.
 
-Display library: https://github.com/robert-hh/SH1106?tab=readme-ov-file
-Font rendering: https://github.com/peterhinch/micropython-font-to-py/tree/master
-MicroPython: https://docs.micropython.org/en/latest/esp32/quickref.html#wlan
+## Hardware
 
-## MicroPython setup
-
-https://micropython.org/download/ESP32_GENERIC/
-
-```
-esptool.py erase_flash
-esptool.py --baud 460800 write_flash 0x1000 ESP32_GENERIC-20250415-v1.25.0.bin 
-```
-
-
-## TODO
-
-- fix westbahnhof with stopid 36 not working
-
-## Done
-
-- prevent duplicate display if only one departure is available
-- filter for lines and directions
-- fix admin page freezing when sending stops again
-- save and send directions with stops
-- select stop, direction and line
-- fix too much memory used when loading departures
-- draw to oled display
-- Store selected stations
-- Fetch stored station times
-- Display stored station times in pleasant loop
-- Fit text to screen
-- Connect to wifi
-    - Reconnect to wifi on startup
+- ESP32 Dev Module (4 MB Flash, 520 KB SRAM)
+- 128×64 SH1106 I2C OLED (`SDA=21`, `SCL=22`, 400 kHz)
+- 3D-printed enclosure STLs in `model/`
