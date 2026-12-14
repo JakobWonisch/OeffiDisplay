@@ -150,3 +150,9 @@ with open("clean-stops.csv", "w+", newline="") as outfile:
     w = csv.writer(outfile, delimiter=";")
     
     w.writerows(result)
+
+# stopId -> diva lookup for the api proxy, which queries whole stations by diva
+with open("../api-proxy/stop-divas.csv", "w+", newline="") as outfile:
+    w = csv.writer(outfile, delimiter=";", lineterminator="\n")
+    
+    w.writerows(sorted(([stop, stops[stop][1]] for stop in stops), key=lambda x: int(x[0])))
