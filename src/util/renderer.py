@@ -33,6 +33,10 @@ class Renderer:
             
             if self.page >= (len(self.lines) / 2):
                 self.page = 0
+        
+        # the number of lines can shrink between updates
+        if self.page * 2 >= len(self.lines):
+            self.page = 0
                 
         # print("---")
         # print(self.departureNumber)
@@ -55,6 +59,11 @@ class Renderer:
         
         if len(self.lines) > self.page * 2 + 1:
             self.renderDepartureForLine(self.lines[self.page * 2 + 1], 1)
+    
+    def renderError(self, texts):
+        self.clear()
+        self.drawLine(0, texts)
+        self.show()
     
     def renderDepartureForLine(self, lineAndTrip, textLine):
         if lineAndTrip == REALTIME_MESSAGE_LINE_ID:
