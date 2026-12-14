@@ -18,7 +18,7 @@ struct OtaCheckResult {
 void markCurrentFirmwareValid();
 
 // Checks GitHub Releases for a newer version of OTA_ASSET_NAME and flashes it
-// over HTTPS if found (reboots on success).
-OtaCheckResult checkAndApply(Display& display);
+// over HTTPS if found. When rebootOnSuccess is true, reboots immediately after flashing.
+OtaCheckResult checkAndApply(Display& display, bool rebootOnSuccess = true);
 
 }  // namespace ota_updater

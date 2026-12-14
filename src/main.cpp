@@ -84,7 +84,7 @@ void setup() {
         }
         lastOtaCheckMs = millis();
         initialOtaDone = true;
-        return ota_updater::checkAndApply(display);
+        return ota_updater::checkAndApply(display, false);
     });
 
     apStartMs = millis();

@@ -168,7 +168,7 @@ bool downloadAndFlash(const oeffi::ReleaseAssetInfo& asset, Display& display,
 
 }  // namespace
 
-OtaCheckResult checkAndApply(Display& display) {
+OtaCheckResult checkAndApply(Display& display, bool rebootOnSuccess) {
     OtaCheckResult res;
     Serial.printf("[ota] Checking GitHub releases for %s/%s (current v%s)\n",
                   OTA_GITHUB_OWNER, OTA_GITHUB_REPO, FIRMWARE_VERSION);
@@ -203,8 +203,10 @@ OtaCheckResult checkAndApply(Display& display) {
     res.updated = true;
     res.message = "Update installiert, Neustart...";
     display.showLines("Update fertig!", asset.tagName.c_str(), "Neustart...");
-    delay(1000);
-    ESP.restart();
+    if (rebootOnSuccess) {
+        delay(1000);
+        ESP.restart();
+    }
     return res;
 }
 

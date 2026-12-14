@@ -87,6 +87,7 @@ void AdminServer::handleOtaStatus() {
 
 void AdminServer::handleOtaCheck() {
     JsonDocument doc;
+    bool shouldReboot = false;
     if (!onOtaCheck_) {
         doc["message"] = "OTA nicht verfuegbar";
     } else {
@@ -95,8 +96,13 @@ void AdminServer::handleOtaCheck() {
         doc["updated"] = res.updated;
         doc["latest"] = res.latestTag;
         doc["message"] = res.message;
+        shouldReboot = res.updated;
     }
     String out;
     serializeJson(doc, out);
     server_.send(200, "application/json; charset=utf-8", out);
+    if (shouldReboot) {
+        delay(500);
+        ESP.restart();
+    }
 }
