@@ -34,7 +34,7 @@ Wiener Linien realtime API  <--  api-proxy (Flask, Docker)  <--  ESP32 (MicroPyt
 | `src/constants.py` | All config: hotspot name, timeouts, proxy URL, display width |
 | `src/util/` | `admin_server`, `networking`, `realtime`, `renderer`, `persistence`, `stops` |
 | `src/html/` | `admin.html` (stop/direction/wifi picker), `startup.html` (shown after "Starten") |
-| `src/data/` | `clean-stops.csv` (stop catalogue), `stops.json` (selection), `wifi.json` (credentials) |
+| `src/data/` | `clean-stops.csv` (stop catalogue), `stops.json` (selection), `wifi.json` (credentials, gitignored, created on first save) |
 | `src/external/` | Vendored libs: SH1106 driver, font writer + Helvetica font, `urllib.parse`, umlaut helper |
 | `api-proxy/` | Flask proxy + Dockerfile (see `api-proxy/readme.md`) |
 | `data-cleanup/` | Wiener Linien OGD CSVs and `clean-stops.py`, which generates `clean-stops.csv` |
