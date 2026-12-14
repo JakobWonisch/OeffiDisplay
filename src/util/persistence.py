@@ -87,6 +87,9 @@ def loadDisplayMode():
     except:
         return DEFAULT_DISPLAY_MODE
 
+    if not isinstance(data, dict):
+        return DEFAULT_DISPLAY_MODE
+
     mode = data.get("displayMode", DEFAULT_DISPLAY_MODE)
     if mode not in (DISPLAY_MODE_TWO_LINES, DISPLAY_MODE_ONE_LINE):
         return DEFAULT_DISPLAY_MODE
