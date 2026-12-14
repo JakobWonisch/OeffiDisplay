@@ -13,6 +13,7 @@ void AdminServer::begin(OtaTriggerCallback onOtaCheck) {
     onOtaCheck_ = std::move(onOtaCheck);
 
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
+    server_.on("/", HTTP_POST, [this]() { handleRoot(); });
     server_.on("/stops", HTTP_GET, [this]() { handleStops(); });
     server_.on("/start", HTTP_GET, [this]() { handleStart(); });
     server_.on("/ota/status", HTTP_GET, [this]() { handleOtaStatus(); });
