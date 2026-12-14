@@ -11,12 +11,14 @@ def connectWifi():
     
     if credentials is None:
         print("no wifi credentials available, not connected")
+        return
     
-    name = credentials["name"]
-    password = credentials["password"]
+    name = credentials.get("name")
+    password = credentials.get("password")
     
     if name is None or password is None:
         print("missing wifi credentials, not connected")
+        return
     
     print(f"connecting to {name}")
     ap = network.WLAN(network.WLAN.IF_AP)
