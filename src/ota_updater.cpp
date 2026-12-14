@@ -8,6 +8,7 @@
 #include <esp_ota_ops.h>
 
 #include "config.h"
+#include "github_root_cas.h"
 #include "semver.h"
 
 namespace ota_updater {
@@ -28,7 +29,7 @@ bool fetchLatestRelease(oeffi::ReleaseAssetInfo& outInfo, std::string& outError)
                   OTA_GITHUB_OWNER, OTA_GITHUB_REPO);
 
     WiFiClientSecure client;
-    client.setInsecure();
+    client.setCACert(GITHUB_ROOT_CAS);
 
     HTTPClient http;
     http.useHTTP10(true);
@@ -78,7 +79,7 @@ bool fetchLatestRelease(oeffi::ReleaseAssetInfo& outInfo, std::string& outError)
 bool downloadAndFlash(const oeffi::ReleaseAssetInfo& asset, Display& display,
                       std::string& outError) {
     WiFiClientSecure client;
-    client.setInsecure();
+    client.setCACert(GITHUB_ROOT_CAS);
 
     HTTPClient http;
     http.setTimeout(30000);

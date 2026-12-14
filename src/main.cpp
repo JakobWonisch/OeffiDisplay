@@ -54,6 +54,7 @@ void enterRunning() {
     wifiConnectedAtMs = millis();
     lastRealtimeMs = 0;  // Fetch immediately
     networking::startMdns();
+    configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
 
     if (!firmwareMarkedValid) {
         ota_updater::markCurrentFirmwareValid();
