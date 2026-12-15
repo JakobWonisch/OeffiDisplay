@@ -56,3 +56,7 @@ void Display::showOtaProgress(const char* targetVersion, int percent) {
     }
     showLines("Firmware Update", targetVersion ? targetVersion : "", pctLine);
 }
+
+void Display::requestFullRefresh() {}
+
+void Display::hibernate() {}

@@ -76,6 +76,9 @@ void runDailyOtaCheck() {
 }
 
 void refreshDepartures() {
+    if (battery_power::isFullRefreshDue()) {
+        display.requestFullRefresh();
+    }
     auto stops = persistence::loadStops();
     if (stops.empty()) {
         display.showLines("Keine Station", "ausgewählt");
@@ -120,7 +123,8 @@ void setup() {
 
     if (!haveCreds || !battery_power::connectWifi(wifiSsid, wifiPass)) {
         display.showLines("WLAN Fehler", haveCreds ? "kein Empfang" : "nicht konfig.");
-        delay(1500);  // Let the (future) e-ink refresh settle before power-off
+        delay(500);  // Let the e-ink refresh finish before hibernating
+        display.hibernate();
         battery_power::sleepUntilNextWake();
     }
 
@@ -131,6 +135,7 @@ void setup() {
         runDailyOtaCheck();
     }
 
+    display.hibernate();
     battery_power::sleepUntilNextWake();
 }
 

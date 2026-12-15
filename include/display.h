@@ -7,6 +7,9 @@
 
 #if defined(VARIANT_WALL)
 #include <U8g2lib.h>
+#elif defined(VARIANT_BATTERY)
+#include <GxEPD2_BW.h>
+#include <U8g2_for_Adafruit_GFX.h>
 #endif
 
 class Display {
@@ -19,9 +22,22 @@ class Display {
     void showWifiSetup(int secondsLeft, bool keepOpen);
     void showOtaProgress(const char* targetVersion, int percent);
 
+    // Next render uses a full refresh instead of a partial one (e-ink
+    // anti-ghosting maintenance). No-op on the OLED variant.
+    void requestFullRefresh();
+
+    // Powers the display down before deep sleep. No-op on the OLED variant.
+    void hibernate();
+
   private:
 #if defined(VARIANT_WALL)
     U8G2_SH1106_128X64_NONAME_F_HW_I2C u8g2_;
+#elif defined(VARIANT_BATTERY)
+    GxEPD2_BW<GxEPD2_154_D67, GxEPD2_154_D67::HEIGHT> eink_;
+    U8G2_FOR_ADAFRUIT_GFX u8g2_;
+    bool fullRefreshNext_ = true;
+
+    void renderLines(bool partial, const char* l0, const char* l1, const char* l2,
+                     const char* l3);
 #endif
-    // Battery variant: e-ink driver member goes here (stub for now).
 };

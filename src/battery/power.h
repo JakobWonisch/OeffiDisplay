@@ -32,6 +32,10 @@ void markFirmwareValidOnce();
 // True on every OTA_CHECK_EVERY_N_WAKES-th wake.
 bool isOtaCheckDue();
 
+// True on every EINK_FULL_REFRESH_EVERY_N_WAKES-th wake: time for a full
+// e-ink refresh to clear accumulated partial-refresh ghosting.
+bool isFullRefreshDue();
+
 // Enters deep sleep: wakes after WAKE_INTERVAL_US or when the reed switch
 // closes. Never returns.
 [[noreturn]] void sleepUntilNextWake();

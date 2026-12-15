@@ -58,7 +58,13 @@ fast Wi-Fi connect → fetch departures → render (stub) → maybe daily OTA �
   Wake via `esp_deep_sleep_enable_gpio_wakeup(..., ESP_GPIO_WAKEUP_GPIO_LOW)` — the C3 has no
   ext0/ext1 on this core. Wake is only armed while the switch is open, otherwise it would fire
   immediately; an external pull-up is recommended.
-- `src/battery/display.cpp`: stub `Display` printing to Serial — swap in the e-ink driver later.
+- `src/battery/display.cpp`: `Display` wraps `GxEPD2_BW<GxEPD2_154_D67>` — Waveshare 1.54"
+  200x200 b/w (SSD1681) on HW SPI (SCK=GPIO8, MOSI=GPIO10; CS=20, DC=21, RST=5, BUSY=4 — the
+  UART0 pins are free because Serial runs over USB-CDC). Text via `U8G2_for_Adafruit_GFX`
+  (`u8g2_font_10x20_tf`, has umlauts; 16 chars * 10px fits 200px). Renders use partial refresh
+  (0.3 s, no flicker); `Display::requestFullRefresh()` forces the next render full — set for the
+  first frame after init and every `EINK_FULL_REFRESH_EVERY_N_WAKES`-th wake via
+  `battery_power::isFullRefreshDue()`. Call `display.hibernate()` before deep sleep.
 - OTA needs NTP time for GitHub TLS cert validation; `runDailyOtaCheck` syncs `configTime` first
   (`NTP_SYNC_TIMEOUT_MS`).
 

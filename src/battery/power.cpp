@@ -92,6 +92,10 @@ bool isOtaCheckDue() {
     return rtc.bootCount % OTA_CHECK_EVERY_N_WAKES == 0;
 }
 
+bool isFullRefreshDue() {
+    return rtc.bootCount % EINK_FULL_REFRESH_EVERY_N_WAKES == 0;
+}
+
 [[noreturn]] void sleepUntilNextWake() {
     esp_sleep_enable_timer_wakeup(WAKE_INTERVAL_US);
 
