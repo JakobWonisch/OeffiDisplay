@@ -204,6 +204,54 @@ void test_display_state_pagination() {
     TEST_ASSERT_EQUAL_STRING("U6             4", f2.slots[0].topLine.c_str());
 }
 
+void test_display_mode_strings() {
+    TEST_ASSERT_TRUE(displayModeFromString("two_lines") == DisplayMode::TwoLines);
+    TEST_ASSERT_TRUE(displayModeFromString("one_line") == DisplayMode::OneLine);
+    TEST_ASSERT_TRUE(displayModeFromString("") == DisplayMode::TwoLines);
+    TEST_ASSERT_TRUE(displayModeFromString("garbage") == DisplayMode::TwoLines);
+    TEST_ASSERT_EQUAL_STRING("two_lines", displayModeToString(DisplayMode::TwoLines).c_str());
+    TEST_ASSERT_EQUAL_STRING("one_line", displayModeToString(DisplayMode::OneLine).c_str());
+}
+
+void test_display_state_one_line_mode() {
+    DisplayState state(16, 2);
+    std::vector<Departure> deps = {
+        {"10A", "Dest A", "H", 2},
+        {"10A", "Dest A", "H", 9},
+        {"U4", "Heiligenstadt", "H", 1},
+        {"U4", "Heiligenstadt", "H", 7},
+        {"U6", "Floridsdorf", "H", 4},
+    };
+
+    // First update: page 0 -> both departures of 10A fill the two slots.
+    auto f0 = state.update(deps, DisplayMode::OneLine);
+    TEST_ASSERT_FALSE(f0.noDepartures);
+    TEST_ASSERT_TRUE(f0.slots[0].visible);
+    TEST_ASSERT_TRUE(f0.slots[1].visible);
+    TEST_ASSERT_EQUAL_STRING("10A            2", f0.slots[0].topLine.c_str());
+    TEST_ASSERT_EQUAL_STRING("10A            9", f0.slots[1].topLine.c_str());
+
+    // Second update: page advances to the next line (U4).
+    auto f1 = state.update(deps, DisplayMode::OneLine);
+    TEST_ASSERT_EQUAL_STRING("U4             1", f1.slots[0].topLine.c_str());
+    TEST_ASSERT_EQUAL_STRING("U4             7", f1.slots[1].topLine.c_str());
+
+    // Third update: U6 has only one departure, second slot stays empty.
+    auto f2 = state.update(deps, DisplayMode::OneLine);
+    TEST_ASSERT_EQUAL_STRING("U6             4", f2.slots[0].topLine.c_str());
+    TEST_ASSERT_FALSE(f2.slots[1].visible);
+
+    // Fourth update: wraps back to the first line.
+    auto f3 = state.update(deps, DisplayMode::OneLine);
+    TEST_ASSERT_EQUAL_STRING("10A            2", f3.slots[0].topLine.c_str());
+
+    // Switching back to two-lines mode resets paging: first update shows
+    // page 0 with two different lines.
+    auto f4 = state.update(deps, DisplayMode::TwoLines);
+    TEST_ASSERT_EQUAL_STRING("10A            2", f4.slots[0].topLine.c_str());
+    TEST_ASSERT_EQUAL_STRING("U4             1", f4.slots[1].topLine.c_str());
+}
+
 void test_semver_comparison() {
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "1.0.1"));
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "v1.1.0"));
@@ -248,6 +296,8 @@ int main() {
     RUN_TEST(test_wiener_linien_streaming_filter_parser);
     RUN_TEST(test_display_state_formatting_and_utf8);
     RUN_TEST(test_display_state_pagination);
+    RUN_TEST(test_display_mode_strings);
+    RUN_TEST(test_display_state_one_line_mode);
     RUN_TEST(test_semver_comparison);
     RUN_TEST(test_github_release_filter);
     return UNITY_END();

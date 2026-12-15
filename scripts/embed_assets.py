@@ -62,10 +62,16 @@ def generate():
     with open(startup_path, "rb") as f:
         startup_bytes = f.read()
 
-    placeholder = b'"{{active-stations}}"'
-    if placeholder not in admin_bytes:
-        raise RuntimeError(f"Placeholder {placeholder!r} not found in {admin_path}")
-    admin_prefix, admin_suffix = admin_bytes.split(placeholder, 1)
+    stops_placeholder = b'"{{active-stations}}"'
+    if stops_placeholder not in admin_bytes:
+        raise RuntimeError(f"Placeholder {stops_placeholder!r} not found in {admin_path}")
+    admin_prefix, admin_rest = admin_bytes.split(stops_placeholder, 1)
+
+    # Injected as a bare string - the surrounding quotes stay in the template.
+    mode_placeholder = b"{{display-mode}}"
+    if mode_placeholder not in admin_rest:
+        raise RuntimeError(f"Placeholder {mode_placeholder!r} not found in {admin_path}")
+    admin_mid, admin_suffix = admin_rest.split(mode_placeholder, 1)
 
     startup_gz = gzip.compress(startup_bytes, compresslevel=9, mtime=0)
     stops_json = build_stops_json(stops_csv_path)
@@ -80,6 +86,7 @@ def generate():
             "#include <cstddef>",
             "#include <cstdint>",
             format_byte_array("ASSET_ADMIN_HTML_PREFIX", admin_prefix),
+            format_byte_array("ASSET_ADMIN_HTML_MID", admin_mid),
             format_byte_array("ASSET_ADMIN_HTML_SUFFIX", admin_suffix),
             format_byte_array("ASSET_STARTUP_HTML_GZ", startup_gz),
             format_byte_array("ASSET_STOPS_JSON_GZ", stops_gz),

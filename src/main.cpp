@@ -162,9 +162,15 @@ void loop() {
                     display.showLines("Keine Station", "ausgewählt");
                 } else {
                     std::vector<oeffi::Departure> departures;
-                    if (realtime_client::fetchDepartures(stops, departures)) {
-                        auto frame = displayState.update(departures);
+                    std::string error;
+                    if (realtime_client::fetchDepartures(stops, departures, &error)) {
+                        auto frame =
+                            displayState.update(departures, persistence::loadDisplayMode());
                         display.showFrame(frame);
+                    } else {
+                        std::string truncErr =
+                            oeffi::utf8Truncate(error, DISPLAY_CHARACTERS);
+                        display.showLines("Loading failed", truncErr.c_str());
                     }
                 }
             }

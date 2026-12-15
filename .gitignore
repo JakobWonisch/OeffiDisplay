@@ -4,6 +4,7 @@ include/generated_assets.h
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
+src/data/wifi.json
 __pycache__/
 *.pyc
 venv/

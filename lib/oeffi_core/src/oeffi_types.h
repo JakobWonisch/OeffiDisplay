@@ -34,6 +34,14 @@ struct DisplayFrame {
     bool noDepartures = false;
 };
 
+enum class DisplayMode {
+    TwoLines,  // two different lines per page (default)
+    OneLine,   // one line per page, showing its next two departures
+};
+
+DisplayMode displayModeFromString(const std::string& s);
+std::string displayModeToString(DisplayMode mode);
+
 // Stop query/JSON serialization & URL builder
 std::vector<StopConfig> parseStopsQuery(const std::string& query);
 std::string stopsToJson(const std::vector<StopConfig>& stops);

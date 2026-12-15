@@ -5,6 +5,23 @@
 
 namespace oeffi {
 
+DisplayMode displayModeFromString(const std::string& s) {
+    if (s == "one_line") {
+        return DisplayMode::OneLine;
+    }
+    return DisplayMode::TwoLines;
+}
+
+std::string displayModeToString(DisplayMode mode) {
+    switch (mode) {
+        case DisplayMode::OneLine:
+            return "one_line";
+        case DisplayMode::TwoLines:
+        default:
+            return "two_lines";
+    }
+}
+
 DisplayState::DisplayState(size_t displayChars, size_t maxDepartures)
     : displayChars_(displayChars), maxDepartures_(maxDepartures) {}
 
@@ -26,8 +43,16 @@ DisplaySlot DisplayState::formatDeparture(const Departure& departure, size_t dis
     return slot;
 }
 
-DisplayFrame DisplayState::update(const std::vector<Departure>& departures) {
+DisplayFrame DisplayState::update(
+    const std::vector<Departure>& departures,
+    DisplayMode mode) {
     DisplayFrame frame;
+
+    if (mode != mode_) {
+        mode_ = mode;
+        page_ = 0;
+        departureIndex_ = -1;
+    }
 
     // Deduplicate and sort by "line|trip"
     std::set<std::string> lineKeySet;
@@ -35,6 +60,58 @@ DisplayFrame DisplayState::update(const std::vector<Departure>& departures) {
         lineKeySet.insert(d.line + "|" + d.trip);
     }
     std::vector<std::string> lineKeys(lineKeySet.begin(), lineKeySet.end());
+
+    if (lineKeys.empty()) {
+        page_ = 0;
+        departureIndex_ = -1;
+        frame.noDepartures = true;
+        return frame;
+    }
+
+    // Collects the departures for a "line|trip" key sorted by countdown.
+    auto matchingDepartures = [&](const std::string& key) {
+        auto sep = key.find('|');
+        std::string line = key.substr(0, sep);
+        std::string trip = (sep != std::string::npos) ? key.substr(sep + 1) : "";
+
+        std::vector<const Departure*> matching;
+        for (const auto& d : departures) {
+            if (d.line == line && d.trip == trip) {
+                matching.push_back(&d);
+            }
+        }
+        std::sort(matching.begin(), matching.end(),
+                  [](const Departure* a, const Departure* b) {
+                      return a->countdown < b->countdown;
+                  });
+        return matching;
+    };
+
+    if (mode_ == DisplayMode::OneLine) {
+        // One line per page: advance the page on every update and show the
+        // next two departures of that line side by side.
+        if (departureIndex_ < 0) {
+            departureIndex_ = 0;
+            page_ = 0;
+        } else {
+            page_++;
+            if (page_ >= lineKeys.size()) {
+                page_ = 0;
+            }
+        }
+
+        auto matching = matchingDepartures(lineKeys[page_]);
+        if (!matching.empty()) {
+            frame.slots[0] = formatDeparture(*matching[0], displayChars_);
+        }
+        if (matching.size() > 1) {
+            frame.slots[1] = formatDeparture(*matching[1], displayChars_);
+        }
+        if (!frame.slots[0].visible && !frame.slots[1].visible) {
+            frame.noDepartures = true;
+        }
+        return frame;
+    }
 
     departureIndex_++;
     if (static_cast<size_t>(departureIndex_) >= maxDepartures_) {
@@ -46,33 +123,16 @@ DisplayFrame DisplayState::update(const std::vector<Departure>& departures) {
         }
     }
 
+    // the number of lines can shrink between updates
     if (lineKeys.size() <= page_ * 2) {
         page_ = 0;
     }
 
-    if (lineKeys.empty()) {
-        frame.noDepartures = true;
-        return frame;
-    }
-
     auto fillSlot = [&](size_t slotIdx, const std::string& key) {
-        auto sep = key.find('|');
-        std::string line = key.substr(0, sep);
-        std::string trip = (sep != std::string::npos) ? key.substr(sep + 1) : "";
-
-        std::vector<const Departure*> matching;
-        for (const auto& d : departures) {
-            if (d.line == line && d.trip == trip) {
-                matching.push_back(&d);
-            }
-        }
+        auto matching = matchingDepartures(key);
         if (matching.empty()) {
             return;
         }
-        std::sort(matching.begin(), matching.end(),
-                  [](const Departure* a, const Departure* b) {
-                      return a->countdown < b->countdown;
-                  });
         const Departure* chosen =
             matching[static_cast<size_t>(departureIndex_) % matching.size()];
         frame.slots[slotIdx] = formatDeparture(*chosen, displayChars_);

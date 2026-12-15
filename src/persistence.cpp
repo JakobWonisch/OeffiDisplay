@@ -9,6 +9,7 @@ constexpr const char* NVS_NAMESPACE = "oeffi";
 constexpr const char* KEY_STOPS = "stops";
 constexpr const char* KEY_WIFI_SSID = "wifi_ssid";
 constexpr const char* KEY_WIFI_PASS = "wifi_pass";
+constexpr const char* KEY_DISPLAY_MODE = "disp_mode";
 }  // namespace
 
 std::string loadStopsJson() {
@@ -56,6 +57,26 @@ void saveWifiCredentials(const String& ssid, const String& password) {
     }
     prefs.putString(KEY_WIFI_SSID, ssid);
     prefs.putString(KEY_WIFI_PASS, password);
+    prefs.end();
+}
+
+oeffi::DisplayMode loadDisplayMode() {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, true)) {
+        return oeffi::DisplayMode::TwoLines;
+    }
+    String raw = prefs.getString(KEY_DISPLAY_MODE, "");
+    prefs.end();
+    // Unknown or missing values fall back to the default two-lines mode.
+    return oeffi::displayModeFromString(std::string(raw.c_str()));
+}
+
+void saveDisplayMode(oeffi::DisplayMode mode) {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, false)) {
+        return;
+    }
+    prefs.putString(KEY_DISPLAY_MODE, oeffi::displayModeToString(mode).c_str());
     prefs.end();
 }
 

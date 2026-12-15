@@ -167,12 +167,14 @@
         }
 
         form label,
-        form input {
+        form input,
+        form select {
             display: block;
             width: 100%;
         }
 
-        form input {
+        form input,
+        form select {
             margin-top: 0.2rem;
             margin-bottom: 1rem;
         }
@@ -236,12 +238,18 @@
 
     <script>
         const activeStations = "{{active-stations}}";
+        const activeDisplayMode = "{{display-mode}}";
     </script>
 
     <script>
         let stationList = [];
 
         window.addEventListener("load", async () => {
+            const displayModeElement = document.getElementById("displayMode");
+            if (displayModeElement && activeDisplayMode) {
+                displayModeElement.value = activeDisplayMode;
+            }
+
             const optionsId = "station-picker"
             const optionsElement = document.getElementById(optionsId);
 
@@ -478,6 +486,20 @@
             </div>
             
             <button type="button" class="update" id="update-stations">Update</button>
+        </div>
+
+        <div class="section">
+            <h2>Display Mode</h2>
+            <form method="GET">
+                <label for="displayMode">Mode:</label>
+                <br>
+                <select id="displayMode" name="displayMode">
+                    <option value="two_lines">Two lines per page</option>
+                    <option value="one_line">One line per page</option>
+                </select>
+                <br>
+                <button type="submit" class="update">Update</button>
+            </form>
         </div>
         
         <div class="section">

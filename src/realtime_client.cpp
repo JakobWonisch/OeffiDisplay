@@ -10,10 +10,24 @@
 
 namespace realtime_client {
 
+namespace {
+
+void fail(std::string* outError, const std::string& reason) {
+    if (outError) {
+        *outError = reason;
+    }
+}
+
+}  // namespace
+
 bool fetchDepartures(
     const std::vector<oeffi::StopConfig>& stops,
-    std::vector<oeffi::Departure>& outDepartures) {
+    std::vector<oeffi::Departure>& outDepartures,
+    std::string* outError) {
     outDepartures.clear();
+    if (outError) {
+        outError->clear();
+    }
     if (stops.empty()) {
         return true;
     }
@@ -32,6 +46,7 @@ bool fetchDepartures(
 
     if (!http.begin(client, url.c_str())) {
         Serial.println("[realtime] http.begin failed");
+        fail(outError, "no connection");
         return false;
     }
 
@@ -39,6 +54,7 @@ bool fetchDepartures(
     if (code != HTTP_CODE_OK) {
         Serial.printf("[realtime] HTTP error %d\n", code);
         http.end();
+        fail(outError, "HTTP " + std::to_string(code));
         return false;
     }
 
@@ -50,6 +66,7 @@ bool fetchDepartures(
 
     if (err != DeserializationError::Ok) {
         Serial.printf("[realtime] JSON parse error: %s\n", err.c_str());
+        fail(outError, "bad response");
         return false;
     }
 

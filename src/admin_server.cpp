@@ -47,14 +47,28 @@ void AdminServer::handleRoot() {
         }
     }
 
+    if (server_.hasArg("displayMode")) {
+        auto displayMode =
+            oeffi::displayModeFromString(std::string(server_.arg("displayMode").c_str()));
+        persistence::saveDisplayMode(displayMode);
+        Serial.printf("[http] Saved display mode '%s'\n",
+                      oeffi::displayModeToString(displayMode).c_str());
+    }
+
     std::string stopsJson = persistence::loadStopsJson();
-    size_t totalLen = ASSET_ADMIN_HTML_PREFIX_LEN + stopsJson.size() + ASSET_ADMIN_HTML_SUFFIX_LEN;
+    std::string displayMode = oeffi::displayModeToString(persistence::loadDisplayMode());
+    size_t totalLen = ASSET_ADMIN_HTML_PREFIX_LEN + stopsJson.size() +
+                      ASSET_ADMIN_HTML_MID_LEN + displayMode.size() +
+                      ASSET_ADMIN_HTML_SUFFIX_LEN;
 
     server_.setContentLength(totalLen);
     server_.send(200, "text/html; charset=utf-8", "");
     server_.sendContent_P(reinterpret_cast<const char*>(ASSET_ADMIN_HTML_PREFIX),
                           ASSET_ADMIN_HTML_PREFIX_LEN);
     server_.sendContent(stopsJson.c_str(), stopsJson.size());
+    server_.sendContent_P(reinterpret_cast<const char*>(ASSET_ADMIN_HTML_MID),
+                          ASSET_ADMIN_HTML_MID_LEN);
+    server_.sendContent(displayMode.c_str(), displayMode.size());
     server_.sendContent_P(reinterpret_cast<const char*>(ASSET_ADMIN_HTML_SUFFIX),
                           ASSET_ADMIN_HTML_SUFFIX_LEN);
 }

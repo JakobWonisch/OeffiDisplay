@@ -15,4 +15,7 @@ void saveStops(const std::vector<oeffi::StopConfig>& stops);
 bool loadWifiCredentials(String& outSsid, String& outPassword);
 void saveWifiCredentials(const String& ssid, const String& password);
 
+oeffi::DisplayMode loadDisplayMode();
+void saveDisplayMode(oeffi::DisplayMode mode);
+
 }  // namespace persistence
