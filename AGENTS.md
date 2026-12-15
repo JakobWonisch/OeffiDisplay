@@ -4,56 +4,60 @@ Guide for AI agents working on Öffi Display. See `readme.md` for the user-facin
 
 ## What this is
 
-ESP32 + SH1106 OLED desk display showing live Wiener Linien departures for selected stops. Three parts:
-
-- `src/` — MicroPython firmware (runs on the device, not on CPython).
-- `api-proxy/` — Flask service that trims the Wiener Linien realtime API response for the ESP32. Deployed with Docker.
-- `data-cleanup/` — offline CPython script turning Wiener Linien OGD CSVs into `src/data/clean-stops.csv`.
-
-`model/` holds STL files for the 3D-printed housing; `http/` holds a sample API request.
+ESP32 + SH1106 OLED desk display showing live Wiener Linien departures for selected stops. The firmware is C++
+(Arduino framework) built with PlatformIO. `api-proxy/` is a legacy Flask service kept for reference — the C++
+firmware calls the Wiener Linien realtime API directly over HTTPS. `data-cleanup/` is an offline CPython script
+turning Wiener Linien OGD CSVs into `assets/clean-stops.csv`. `model/` holds STL files for the 3D-printed housing;
+`http/` holds a sample API request.
 
 ## Firmware flow (`src/`)
 
-`boot.py` -> `monitor.run()` -> `asyncio.gather(admin_server.serve(), realtime.updateData())`
+`main.cpp` -> `setup()` / `loop()` state machine: `AP_SETUP` -> `WIFI_CONNECTING` -> `RUNNING`
 
-- `util/admin_server.py`: open AP "Öffi Display" at 192.168.0.1, hand-rolled HTTP server on raw sockets.
-  Routes: `/stops` (streams stop catalogue as JSON), `/start` (leave config mode), anything else serves
-  `html/admin.html` and applies `?stops=` / `?wifiName=&wifiPassword=` query params. Closes after
-  `WEBSERVER_UPTIME_AFTER_RESTART_S` unless a client connected.
-- `util/networking.py`: AP on/off, STA connect (busy-wait retry loop).
-- `util/realtime.py`: polls `REALTIME_PROXY_BASE_URL/oeffi?stops=...` with `urequests` every `REALTIME_INTERVAL_S`.
-- `util/renderer.py`: `Renderer` paging logic; `DisplayRenderer` (OLED, I2C SCL 22 / SDA 21) and `DebugRenderer`
-  (print only). A module-level `renderer` singleton is created at import time.
-- `util/persistence.py`: JSON in `src/data/` (`stops.json`, `wifi.json`).
-- `util/stops.py`: reads `data/clean-stops.csv` line by line (no `csv` module on MicroPython).
-- `constants.py`: all tunables.
+- `src/admin_server.cpp`: open AP "Öffi Display" at 192.168.0.1, `WebServer` on port 80; also reachable at
+  `http://oeffi.local` (mDNS) once on wifi. Routes: `/` (GET+POST, admin page; applies `?stops=`,
+  `?displayMode=`, `wifiName=`/`wifiPassword=` args), `/stops` (gzipped stop catalogue JSON), `/start`,
+  `/ota/status`, `/ota/check` (POST). Closes after `AP_UPTIME_AFTER_BOOT_MS` unless a client connected.
+- `src/networking.cpp`: AP on/off, STA connect, mDNS.
+- `src/realtime_client.cpp`: polls `https://www.wienerlinien.at/ogd_realtime/monitor` directly every
+  `REALTIME_INTERVAL_MS` via `WiFiClientSecure` + `HTTPClient`, streaming the response through an ArduinoJson
+  filter (`client.setInsecure()` — no CA pinning for polling).
+- `lib/oeffi_core/`: platform-independent logic — `display_state.cpp` (paging: two-lines and one-line display
+  modes), `wiener_linien_parser.cpp` (DIVA matching + departure extraction), `stop_parser.cpp` (stop query/JSON),
+  `semver.cpp` (OTA version compare). Unit-tested on the host (`test/test_core`, `pio test -e native`).
+- `src/display.cpp`: `Display` wraps `U8G2_SH1106_128X64_NONAME_F_HW_I2C` (SDA 21 / SCL 22, `DISPLAY_ROTATION`
+  in `config.h`), renders `DisplayFrame`s produced by `DisplayState`.
+- `src/persistence.cpp`: `Preferences`/NVS keys `stops`, `wifi_ssid`/`wifi_pass`, `disp_mode` — no JSON files.
+- `src/ota_updater.cpp`: polls GitHub Releases for a newer SemVer tag, downloads `firmware.bin` to the inactive
+  OTA partition (`partitions.csv`), reboots, marks firmware valid after wifi connects (rollback protection).
+- `include/config.h`: all tunables (pins, timeouts, OTA repo, display width).
+- `include/github_root_cas.h`: embedded root CAs used to validate GitHub TLS for OTA downloads.
+- `scripts/embed_assets.py` (pre-build): splits `assets/admin.html` around the `"{{active-stations}}"` and
+  `{{display-mode}}` placeholders into prefix/mid/suffix byte arrays and gzips `startup.html` +
+  `clean-stops.csv` (as JSON) into `include/generated_assets.h` (gitignored, regenerated on build).
 
-Stop selection wire format: `stopId+lineId-directionId[-lineId-directionId...]`, comma-separated per stop. The parser
-`stopStringToStruct` is duplicated in `admin_server.py` and `api-proxy/oeffi-proxy.py`; keep both in sync.
+Stop selection wire format: `stopId+lineId-directionId[-lineId-directionId...]`, comma-separated per stop.
+Parsed by `oeffi::parseStopsQuery` (numeric IDs enforced, `+` arrives URL-decoded as space).
 
 ## Constraints and gotchas
 
-- MicroPython, not CPython: no `datetime`, `csv`, `abc`, `requests`, `json.dump(indent=...)`. Use `urequests`,
-  `time.ticks_ms`, manual string parsing. Comments marked "does not work on esp32" document these.
-- RAM is tight: stream large responses (see `sendStops`), cache file contents, and keep proxy responses small.
-- OLED: 16 characters per line (`DISPLAY_CHARACTERS`), 4 text lines, ASCII font. Run text through
-  `external.umlaut.remove_umlaut`.
-- Paths are relative to the device filesystem root (`./data`, `html/...`), i.e. the contents of `src/` are copied
-  to the ESP32 root.
-- `src/external/` is vendored third-party code (SH1106 driver, font writer, generated Helvetica font); avoid editing.
-- `src/data/wifi.json` holds wifi credentials; it is gitignored and created by `saveCredentials` on first save.
-  `loadCredentials` returns `None` if it is missing.
-- Code style: camelCase functions, 4-space indent, no tests or linter configured.
+- RAM is tight: stream large HTTPS responses through ArduinoJson filters (never buffer the full WL response),
+  serve assets from PROGMEM, keep admin page placeholders as split arrays.
+- OLED: 16 characters per line (`DISPLAY_CHARACTERS`), 4 text rows = 2 slots of 2 rows. Use
+  `oeffi::utf8Truncate`/`utf8Length` — U8g2 handles UTF-8 glyphs (no umlaut transliteration needed anymore).
+- `DisplayState::update(departures, mode)` returns a `DisplayFrame`; only `display.showFrame` touches hardware.
+  Keep `lib/oeffi_core/` free of Arduino/hardware deps so `pio test -e native` keeps working (note: tests build
+  with ArduinoJson, which is host-compatible).
+- The admin page is injected in three parts: `ASSET_ADMIN_HTML_PREFIX` + stops JSON + `ASSET_ADMIN_HTML_MID` +
+  display mode string + `ASSET_ADMIN_HTML_SUFFIX`. Both placeholders must exist in `assets/admin.html` or the
+  build fails.
+- NTP time (`configTime`) is required for OTA TLS cert validation; realtime polling skips CA checks.
 
 ## Running / checking
 
-- No automated tests. Syntax-check with `python -m py_compile` (firmware uses Python 3.12+ nested f-string quotes).
-- Firmware needs real hardware (flash with `esptool.py`, deploy with Thonny/Pymakr). For logic-only work, swap the
-  singleton in `util/renderer.py` to `DebugRenderer()`.
-- Proxy locally: `cd api-proxy && pip install -r requirements.txt && flask --app oeffi-proxy run`, then
-  `GET /oeffi?stops=4411%2B301-1`.
-- Proxy deploy: see `api-proxy/readme.md` (Docker, host port 9015).
-- Root `requirements.txt` is dev tooling only (esptool, font_to_py).
-- NixOS: `nix develop` provides Python (flask, gunicorn, requests, freetype-py, font_to_py, pyserial) plus
-  `esptool`, `mpremote`, `micropython` (unix port) and `picocom`. esptool's insecure-flagged `ecdsa` dep is
-  permitted via `allowInsecurePredicate` in `flake.nix`.
+- Build/flash: `pio run -e esp32dev` / `pio run -e esp32dev -t upload`; monitor: `pio device monitor`.
+- Native unit tests: `pio test -e native` (needs no hardware).
+- CI: `.github/workflows/firmware.yml` builds the firmware; tagged `vX.Y.Z` releases attach `firmware.bin` for OTA.
+- NixOS: `nix develop` provides `platformio-core`, `esptool`, `picocom` and the Python deps for the legacy
+  api-proxy and `data-cleanup` tooling. esptool's insecure-flagged `ecdsa` dep is permitted via
+  `allowInsecurePredicate` in `flake.nix`.

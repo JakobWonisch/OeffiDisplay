@@ -1,0 +1,304 @@
+#include <unity.h>
+
+#include "display_state.h"
+#include "oeffi_types.h"
+#include "semver.h"
+#include "wiener_linien_parser.h"
+
+using namespace oeffi;
+
+void test_parse_stops_query() {
+    auto stops = parseStopsQuery("433+276-1-472-2,4411+301-1");
+    TEST_ASSERT_EQUAL(2, stops.size());
+    TEST_ASSERT_EQUAL_STRING("433", stops[0].stopId.c_str());
+    TEST_ASSERT_EQUAL(2, stops[0].directions.size());
+    TEST_ASSERT_EQUAL_STRING("276", stops[0].directions[0].lineId.c_str());
+    TEST_ASSERT_EQUAL_STRING("1", stops[0].directions[0].directionId.c_str());
+    TEST_ASSERT_EQUAL_STRING("472", stops[0].directions[1].lineId.c_str());
+    TEST_ASSERT_EQUAL_STRING("2", stops[0].directions[1].directionId.c_str());
+
+    TEST_ASSERT_EQUAL_STRING("4411", stops[1].stopId.c_str());
+    TEST_ASSERT_EQUAL(1, stops[1].directions.size());
+    TEST_ASSERT_EQUAL_STRING("301", stops[1].directions[0].lineId.c_str());
+    TEST_ASSERT_EQUAL_STRING("1", stops[1].directions[0].directionId.c_str());
+
+    // WebServer decodes '+' to ' ' in query parameters
+    auto decoded = parseStopsQuery("433 276-1-472-2,4411 301-1");
+    TEST_ASSERT_EQUAL(2, decoded.size());
+    TEST_ASSERT_EQUAL_STRING("433", decoded[0].stopId.c_str());
+    TEST_ASSERT_EQUAL(2, decoded[0].directions.size());
+    TEST_ASSERT_EQUAL_STRING("4411", decoded[1].stopId.c_str());
+
+    // Reject non-numeric / script-injection payloads
+    auto injected = parseStopsQuery("</script><script>alert(1)</script>+1-2,433+<img src=x>-1");
+    TEST_ASSERT_EQUAL(1, injected.size());
+    TEST_ASSERT_EQUAL_STRING("433", injected[0].stopId.c_str());
+    TEST_ASSERT_EQUAL(0, injected[0].directions.size());
+}
+
+void test_stops_json_roundtrip() {
+    auto stops = parseStopsQuery("433+276-1,4411+301-2");
+    std::string json = stopsToJson(stops);
+    auto restored = stopsFromJson(json);
+    TEST_ASSERT_EQUAL(2, restored.size());
+    TEST_ASSERT_EQUAL_STRING("433", restored[0].stopId.c_str());
+    TEST_ASSERT_EQUAL_STRING("276", restored[0].directions[0].lineId.c_str());
+    TEST_ASSERT_EQUAL_STRING("4411", restored[1].stopId.c_str());
+    TEST_ASSERT_EQUAL_STRING("301", restored[1].directions[0].lineId.c_str());
+}
+
+void test_build_wiener_linien_url() {
+    auto stops = parseStopsQuery("4411+301-1,1534+201-2,4411+301-2");
+    std::string url = buildWienerLinienUrl(stops);
+    TEST_ASSERT_EQUAL_STRING(
+        "https://www.wienerlinien.at/ogd_realtime/monitor?stopId=4411&stopId=1534&aArea=1",
+        url.c_str());
+}
+
+void test_wiener_linien_streaming_filter_parser() {
+    const std::string sample = R"({
+        "data": {
+            "monitors": [
+                {
+                    "locationStop": {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [16.3, 48.1]},
+                        "properties": {
+                            "name": "60201211",
+                            "title": "Schönbrunn U",
+                            "attributes": {"rbl": 4411}
+                        }
+                    },
+                    "lines": [
+                        {
+                            "name": "U4",
+                            "towards": "Heiligenstadt",
+                            "direction": "H",
+                            "lineId": 304,
+                            "richtungsId": "1",
+                            "barrierFree": true,
+                            "departures": {
+                                "departure": [
+                                    {"departureTime": {"countdown": 0, "timePlanned": "2026-12-15T01:00:00"}},
+                                    {"departureTime": {"countdown": 5}},
+                                    {"departureTime": {"countdown": 11}}
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "locationStop": {
+                        "properties": {
+                            "name": "60201211",
+                            "attributes": {"rbl": 4412}
+                        }
+                    },
+                    "lines": [
+                        {
+                            "name": "U4",
+                            "towards": "Hütteldorf",
+                            "direction": "R",
+                            "lineId": 304,
+                            "richtungsId": "2",
+                            "departures": {
+                                "departure": [
+                                    {"departureTime": {"countdown": 3}}
+                                ]
+                            }
+                        },
+                        {
+                            "name": "10A",
+                            "towards": "Niederhofstraße",
+                            "direction": "H",
+                            "lineId": 410,
+                            "richtungsId": "1",
+                            "departures": {
+                                "departure": [
+                                    {"departureTime": {"countdown": 7}}
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "locationStop": {
+                        "properties": {
+                            "name": "60209999",
+                            "attributes": {"rbl": 9999}
+                        }
+                    },
+                    "lines": [
+                        {
+                            "name": "U4",
+                            "towards": "Other Station",
+                            "direction": "H",
+                            "lineId": 304,
+                            "richtungsId": "1",
+                            "departures": {
+                                "departure": [
+                                    {"departureTime": {"countdown": 1}}
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+    })";
+
+    // Request stop 4411 (DIVA 60201211), line 304 both directions 1 and 2
+    // Should match rbl 4411 AND rbl 4412 (same DIVA), ignore 10A and DIVA 60209999,
+    // and cap at 2 departures per line.
+    auto stops = parseStopsQuery("4411+304-1-304-2");
+    std::vector<Departure> deps;
+    TEST_ASSERT_TRUE(parseWienerLinienJson(sample, stops, deps, 2));
+    TEST_ASSERT_EQUAL(3, deps.size());
+    TEST_ASSERT_EQUAL_STRING("U4", deps[0].line.c_str());
+    TEST_ASSERT_EQUAL_STRING("Heiligenstadt", deps[0].direction.c_str());
+    TEST_ASSERT_EQUAL(0, deps[0].countdown);
+    TEST_ASSERT_EQUAL(5, deps[1].countdown);
+    TEST_ASSERT_EQUAL_STRING("Hütteldorf", deps[2].direction.c_str());
+    TEST_ASSERT_EQUAL(3, deps[2].countdown);
+}
+
+void test_display_state_formatting_and_utf8() {
+    Departure d1{"U4", "Hütteldorf Bahnhof West", "R", 0};
+    auto slot1 = DisplayState::formatDeparture(d1, 16);
+    TEST_ASSERT_EQUAL_STRING("U4             *", slot1.topLine.c_str());
+    TEST_ASSERT_EQUAL(16, utf8Length(slot1.bottomLine));
+    TEST_ASSERT_EQUAL_STRING("Hütteldorf Bahnh", slot1.bottomLine.c_str());
+
+    Departure d2{"72A", "Gasometer U", "H", 12};
+    auto slot2 = DisplayState::formatDeparture(d2, 16);
+    TEST_ASSERT_EQUAL_STRING("72A           12", slot2.topLine.c_str());
+    TEST_ASSERT_EQUAL_STRING("Gasometer U", slot2.bottomLine.c_str());
+}
+
+void test_display_state_pagination() {
+    DisplayState state(16, 2);
+    std::vector<Departure> deps = {
+        {"10A", "Dest A", "H", 2},
+        {"10A", "Dest A", "H", 9},
+        {"U4", "Heiligenstadt", "H", 1},
+        {"U6", "Floridsdorf", "H", 4},
+    };
+
+    // Cycle 0: page 0, dep index 0 -> 10A(2), U4(1)
+    auto f0 = state.update(deps);
+    TEST_ASSERT_FALSE(f0.noDepartures);
+    TEST_ASSERT_TRUE(f0.slots[0].visible);
+    TEST_ASSERT_TRUE(f0.slots[1].visible);
+    TEST_ASSERT_EQUAL_STRING("10A            2", f0.slots[0].topLine.c_str());
+    TEST_ASSERT_EQUAL_STRING("U4             1", f0.slots[1].topLine.c_str());
+
+    // Cycle 1: page 0, dep index 1 -> 10A(9), U4(1) (wraps modulo 1)
+    auto f1 = state.update(deps);
+    TEST_ASSERT_EQUAL_STRING("10A            9", f1.slots[0].topLine.c_str());
+    TEST_ASSERT_EQUAL_STRING("U4             1", f1.slots[1].topLine.c_str());
+
+    // Cycle 2: page 1, dep index 0 -> U6(4), slot 1 empty
+    auto f2 = state.update(deps);
+    TEST_ASSERT_TRUE(f2.slots[0].visible);
+    TEST_ASSERT_FALSE(f2.slots[1].visible);
+    TEST_ASSERT_EQUAL_STRING("U6             4", f2.slots[0].topLine.c_str());
+}
+
+void test_display_mode_strings() {
+    TEST_ASSERT_TRUE(displayModeFromString("two_lines") == DisplayMode::TwoLines);
+    TEST_ASSERT_TRUE(displayModeFromString("one_line") == DisplayMode::OneLine);
+    TEST_ASSERT_TRUE(displayModeFromString("") == DisplayMode::TwoLines);
+    TEST_ASSERT_TRUE(displayModeFromString("garbage") == DisplayMode::TwoLines);
+    TEST_ASSERT_EQUAL_STRING("two_lines", displayModeToString(DisplayMode::TwoLines).c_str());
+    TEST_ASSERT_EQUAL_STRING("one_line", displayModeToString(DisplayMode::OneLine).c_str());
+}
+
+void test_display_state_one_line_mode() {
+    DisplayState state(16, 2);
+    std::vector<Departure> deps = {
+        {"10A", "Dest A", "H", 2},
+        {"10A", "Dest A", "H", 9},
+        {"U4", "Heiligenstadt", "H", 1},
+        {"U4", "Heiligenstadt", "H", 7},
+        {"U6", "Floridsdorf", "H", 4},
+    };
+
+    // First update: page 0 -> both departures of 10A fill the two slots.
+    auto f0 = state.update(deps, DisplayMode::OneLine);
+    TEST_ASSERT_FALSE(f0.noDepartures);
+    TEST_ASSERT_TRUE(f0.slots[0].visible);
+    TEST_ASSERT_TRUE(f0.slots[1].visible);
+    TEST_ASSERT_EQUAL_STRING("10A            2", f0.slots[0].topLine.c_str());
+    TEST_ASSERT_EQUAL_STRING("10A            9", f0.slots[1].topLine.c_str());
+
+    // Second update: page advances to the next line (U4).
+    auto f1 = state.update(deps, DisplayMode::OneLine);
+    TEST_ASSERT_EQUAL_STRING("U4             1", f1.slots[0].topLine.c_str());
+    TEST_ASSERT_EQUAL_STRING("U4             7", f1.slots[1].topLine.c_str());
+
+    // Third update: U6 has only one departure, second slot stays empty.
+    auto f2 = state.update(deps, DisplayMode::OneLine);
+    TEST_ASSERT_EQUAL_STRING("U6             4", f2.slots[0].topLine.c_str());
+    TEST_ASSERT_FALSE(f2.slots[1].visible);
+
+    // Fourth update: wraps back to the first line.
+    auto f3 = state.update(deps, DisplayMode::OneLine);
+    TEST_ASSERT_EQUAL_STRING("10A            2", f3.slots[0].topLine.c_str());
+
+    // Switching back to two-lines mode resets paging: first update shows
+    // page 0 with two different lines.
+    auto f4 = state.update(deps, DisplayMode::TwoLines);
+    TEST_ASSERT_EQUAL_STRING("10A            2", f4.slots[0].topLine.c_str());
+    TEST_ASSERT_EQUAL_STRING("U4             1", f4.slots[1].topLine.c_str());
+}
+
+void test_semver_comparison() {
+    TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "1.0.1"));
+    TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "v1.1.0"));
+    TEST_ASSERT_TRUE(isNewerVersion("v1.9.9", "v2.0.0"));
+    TEST_ASSERT_TRUE(isNewerVersion("1.0.0-rc1", "1.0.0"));
+    TEST_ASSERT_TRUE(isNewerVersion("0.0.0-dev", "v0.0.0"));
+    TEST_ASSERT_FALSE(isNewerVersion("1.0.0", "1.0.0-rc1"));
+    TEST_ASSERT_FALSE(isNewerVersion("1.0.0", "1.0.0"));
+    TEST_ASSERT_FALSE(isNewerVersion("1.2.0", "v1.1.9"));
+    TEST_ASSERT_FALSE(isNewerVersion("1.0.0", "not-a-version"));
+}
+
+void test_github_release_filter() {
+    const std::string sample = R"({
+        "url": "https://api.github.com/repos/JakobWonisch/OeffiDisplay/releases/1",
+        "tag_name": "v1.2.0",
+        "body": "Lots of markdown notes...",
+        "assets": [
+            {"name": "checksums.txt", "browser_download_url": "https://example.com/c.txt", "size": 100},
+            {"name": "firmware.bin", "browser_download_url": "https://github.com/JakobWonisch/OeffiDisplay/releases/download/v1.2.0/firmware.bin", "size": 850000}
+        ]
+    })";
+    JsonDocument filter = makeGitHubReleaseFilter();
+    JsonDocument doc;
+    TEST_ASSERT_TRUE(
+        deserializeJson(doc, sample, DeserializationOption::Filter(filter)) ==
+        DeserializationError::Ok);
+    auto info = extractReleaseAsset(doc, "firmware.bin");
+    TEST_ASSERT_TRUE(info.found);
+    TEST_ASSERT_EQUAL_STRING("v1.2.0", info.tagName.c_str());
+    TEST_ASSERT_EQUAL(850000, info.size);
+    TEST_ASSERT_EQUAL_STRING(
+        "https://github.com/JakobWonisch/OeffiDisplay/releases/download/v1.2.0/firmware.bin",
+        info.downloadUrl.c_str());
+}
+
+int main() {
+    UNITY_BEGIN();
+    RUN_TEST(test_parse_stops_query);
+    RUN_TEST(test_stops_json_roundtrip);
+    RUN_TEST(test_build_wiener_linien_url);
+    RUN_TEST(test_wiener_linien_streaming_filter_parser);
+    RUN_TEST(test_display_state_formatting_and_utf8);
+    RUN_TEST(test_display_state_pagination);
+    RUN_TEST(test_display_mode_strings);
+    RUN_TEST(test_display_state_one_line_mode);
+    RUN_TEST(test_semver_comparison);
+    RUN_TEST(test_github_release_filter);
+    return UNITY_END();
+}

@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <style>
+        /* http://meyerweb.com/eric/tools/css/reset/ 
+        v2.0 | 20110126
+        License: none (public domain)
+        */
+
+        html, body, div, span, applet, object, iframe,
+        h1, h2, h3, h4, h5, h6, p, blockquote, pre,
+        a, abbr, acronym, address, big, cite, code,
+        del, dfn, em, img, ins, kbd, q, s, samp,
+        small, strike, strong, sub, sup, tt, var,
+        b, u, i, center,
+        dl, dt, dd, ol, ul, li,
+        fieldset, form, label, legend,
+        table, caption, tbody, tfoot, thead, tr, th, td,
+        article, aside, canvas, details, embed, 
+        figure, figcaption, footer, header, hgroup, 
+        menu, nav, output, ruby, section, summary,
+        time, mark, audio, video {
+            margin: 0;
+            padding: 0;
+            border: 0;
+            font-size: 100%;
+            font: inherit;
+            font-family: Cantarell, Arial, sans-serif;
+            vertical-align: baseline;
+        }
+        /* HTML5 display-role reset for older browsers */
+        article, aside, details, figcaption, figure, 
+        footer, header, hgroup, menu, nav, section {
+            display: block;
+        }
+        body {
+            line-height: 1;
+        }
+        ol, ul {
+            list-style: none;
+        }
+        blockquote, q {
+            quotes: none;
+        }
+        blockquote:before, blockquote:after,
+        q:before, q:after {
+            content: '';
+            content: none;
+        }
+        table {
+            border-collapse: collapse;
+            border-spacing: 0;
+        }
+
+        :root {
+            --primary: #ca0303;
+            --dark: #1d1d1d;
+        }
+
+        .container {
+            max-width: 768px;
+            width: calc(100% - 2 * 16px);
+            margin: 1rem auto;
+            margin-top: 3rem;
+        }
+
+        .template {
+            display: none !important;
+        }
+
+        html {
+            font-family: sans-serif;
+            background-color: #ffffff;
+            opacity: 1;
+            --color-a: #eee;
+            --color-b: #ddd;
+            background-image:  linear-gradient(30deg, var(--color-a) 12%, transparent 12.5%, transparent 87%, var(--color-a) 87.5%, var(--color-a)), linear-gradient(150deg, var(--color-a) 12%, transparent 12.5%, transparent 87%, var(--color-a) 87.5%, var(--color-a)), linear-gradient(30deg, var(--color-a) 12%, transparent 12.5%, transparent 87%, var(--color-a) 87.5%, var(--color-a)), linear-gradient(150deg, var(--color-a) 12%, transparent 12.5%, transparent 87%, var(--color-a) 87.5%, var(--color-a)), linear-gradient(60deg, var(--color-b) 25%, transparent 25.5%, transparent 75%, var(--color-b) 75%, var(--color-b)), linear-gradient(60deg, var(--color-b) 25%, transparent 25.5%, transparent 75%, var(--color-b) 75%, var(--color-b));
+            background-size: 20px 35px;
+            background-position: 0 0, 0 0, 10px 18px, 10px 18px, 0 0, 10px 18px;
+        }
+
+        h2 {
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .section {
+            padding: 2rem 1rem;
+            background: white;
+            margin-bottom: 2rem;
+        }
+
+        button,
+        a {
+            --color: var(--dark);
+            border-radius: 0;
+            border-color: var(--color);
+            border-style: solid;
+            border-width: 2px;
+            color: var(--color);
+            background: transparent;
+            display: block;
+            padding: 0.5rem 1rem;
+            font-weight: bold;
+            text-decoration: none;
+        }
+
+        a {
+            display: inline-block;
+            font-size: 0.83rem;
+        }
+        
+        button:hover:not([disabled]),
+        a:hover:not([disabled]) {
+            background: var(--color);
+            color: white;
+            cursor: pointer;
+        }
+
+        button[disabled] {
+            opacity: 0.4;
+        }
+        
+        .update {
+            --color: var(--primary);
+            margin-top: 2rem;
+        }
+
+        .new-station,
+        .station .header {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: 1rem;
+            width: 100%;
+            justify-content: space-between;
+        }
+
+        .station .directions {
+            margin-bottom: 0.5rem;
+        }
+
+        .station .directions .line label {
+            display: flex;
+            flex-direction: row;
+            gap: 1rem;
+            padding-left: 1rem;
+            align-items: center;
+            cursor: pointer;
+        }
+
+        .station .directions .line label:hover {
+            background-color: #cccccc;
+        }
+
+        #station-picker {
+            flex: 1;
+        }
+
+        select,
+        input {
+            height: 2.2rem;
+            box-sizing: border-box;
+        }
+
+        form label,
+        form input,
+        form select {
+            display: block;
+            width: 100%;
+        }
+
+        form input,
+        form select {
+            margin-top: 0.2rem;
+            margin-bottom: 1rem;
+        }
+
+        form br {
+            height: 0;
+            display: block;
+        }
+
+        #loader-container {
+            position: fixed;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1000;
+            pointer-events: all;
+            background-color: #000000bb;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #loader-container.hide {
+            display: none;
+        }
+
+        .loader {
+        width: 48px;
+        height: 48px;
+        border: 2px solid #FFF;
+        border-radius: 50%;
+        display: inline-block;
+        position: relative;
+        box-sizing: border-box;
+        animation: rotation 1s linear infinite;
+        }
+        .loader::after {
+        content: '';  
+        box-sizing: border-box;
+        position: absolute;
+        left: 50%;
+        top: 0;
+        background: #FF3D00;
+        width: 3px;
+        height: 24px;
+        transform: translateX(-50%);
+        }
+            
+        @keyframes rotation {
+        0% {
+            transform: rotate(0deg);
+        }
+        100% {
+            transform: rotate(360deg);
+        }
+        } 
+
+
+    </style>
+
+    <script>
+        const activeStations = "{{active-stations}}";
+        const activeDisplayMode = "{{display-mode}}";
+    </script>
+
+    <script>
+        let stationList = [];
+
+        window.addEventListener("load", async () => {
+            const displayModeElement = document.getElementById("displayMode");
+            if (displayModeElement && activeDisplayMode) {
+                displayModeElement.value = activeDisplayMode;
+            }
+
+            const optionsId = "station-picker"
+            const optionsElement = document.getElementById(optionsId);
+
+            const response = await fetch("/stops");
+            stationList = await response.json();
+
+            const sorted = stationList.sort((a, b) => a.name.localeCompare(b.name));
+
+            for(const s of sorted) {
+                const temp = document.createElement("option");
+
+                temp.innerHTML = s.name;
+                temp.value = s.id;
+
+                optionsElement.appendChild(temp);
+            }
+
+            for(const s of activeStations) {
+                window.stations.addStation(s.stopId);
+
+                for(const d of s.directions) {
+                    window.stations.addDirection(s.stopId, d.lineId, d.directionId);
+                }
+            }
+
+            window.stations.rerender();
+
+
+            const loaderId = "loader-container"
+            const loaderElement = document.getElementById(loaderId);
+
+            loaderElement.classList.add("hide");
+        });
+    </script>
+
+    <script>
+        class Stations {
+            stationContainer;
+            stationTemplate;
+            lineTemplate;
+            stations = [];
+            // name + id
+            directions = {};
+            // id -> lineId + direction
+            
+            constructor() {
+                const stationId = "stations";
+                this.stationContainer = document.getElementById(stationId);
+                const stationTemplateId = "template-station";
+                this.stationTemplate = document.getElementById(stationTemplateId);
+                const lineTemplateId = "template-line";
+                this.lineTemplate = document.getElementById(lineTemplateId);
+            }
+
+            addStation(stationId) {
+                const station = stationList.find(x => x.id == stationId);
+                
+                if(!station) {
+                    console.error("station id ", stationId, " not found");
+                    return;
+                }
+
+                if(this.stations.every(x => x.id != station.id)) {
+                    this.stations.push(station);
+                } else {
+                    console.log("did not add duplicate station");
+                }
+            }
+
+            removeStation(station) {
+                this.stations = this.stations.filter(x => x.id != station.id);
+            }
+
+            addDirection(stopId, lineId, directionId) {
+                let ds = this.directions[stopId];
+
+                if(ds == null) {
+                    ds = [];
+                }
+
+                ds.push({
+                    line: lineId,
+                    direction: directionId,
+                });
+
+                this.directions[stopId] = ds;
+            }
+
+            removeDirection(stopId, lineId, directionId) {
+                let ds = this.directions[stopId];
+
+                if(ds == null) {
+                    return;
+                }
+
+                this.directions[stopId] = ds.filter(d => d.line != lineId && d.direction != directionId);
+            }
+
+            rerender() {
+                this.stationContainer.innerHTML = "";
+
+                for(const station of this.stations) {
+                    const temp = this.stationTemplate.cloneNode(true);
+
+                    temp.classList.remove("template");
+                    temp.id = "";
+
+                    const nameSelector = ".name";
+                    const nameElement = temp.querySelector(nameSelector);
+                    nameElement.innerHTML = station.name;
+                    
+                    const removeSelector = ".remove";
+                    const removeElement = temp.querySelector(removeSelector);
+                    removeElement.addEventListener("click", () => {
+                        this.removeStation(station);
+                        this.rerender();
+                    });
+                    
+                    const directionsSelector = ".directions";
+                    const directionsElement = temp.querySelector(directionsSelector);
+                    
+                    directionsElement.innerHTML = "";
+
+                    for(const direction of station.directions) {
+                        const tempLine = this.lineTemplate.cloneNode(true);
+
+                        tempLine.classList.remove("template");
+                        tempLine.id = "";
+
+                        const checkboxSelector = "input[type=checkbox]";
+                        const checkboxElement = tempLine.querySelector(checkboxSelector);
+                        const labelSelector = ".direction";
+                        const labelElement = tempLine.querySelector(labelSelector);
+
+                        checkboxElement.checked = (this.directions[station.id] ?? []).some(x => x.line == direction.lineId && x.direction == direction.directionId);
+                        checkboxElement.addEventListener("change", (e) => {
+                            const d = direction.directionId;
+                            const l = direction.lineId;
+                            const s = station.id;
+                            
+                            if(e.target.checked) {
+                                this.addDirection(s, l, d);
+                            } else {
+                                this.removeDirection(s, l, d);
+                            }
+                        });
+
+                        labelElement.innerHTML = `${direction.lineName} - ${direction.directionName}`;
+
+                        directionsElement.appendChild(tempLine);
+                    }
+
+                    this.stationContainer.appendChild(temp);
+                }
+            }
+        }
+        window.addEventListener("load", () => {
+            const updateId = "update-stations";
+            const updateButton = document.getElementById(updateId);
+            updateButton.addEventListener("click", () => {
+                const stationIds = window.stations.stations.map(x => {
+                    const directions = this.stations.directions[x.id] ?? [];
+
+                    return `${x.id}+${directions.map(d => `${d.line}-${d.direction}`).join("-")}`
+                }).join(",");
+
+                window.location = "?stops=" + stationIds;
+            });
+
+            const optionsId = "station-picker"
+            const optionsElement = document.getElementById(optionsId);
+
+            const addId = "add-station";
+            const addButton = document.getElementById(addId);
+
+            const updateAddButtonStatus = () => {
+                const v = optionsElement.value;
+                addButton.disabled = v == null || v == "";
+            };
+
+            optionsElement.addEventListener("change", updateAddButtonStatus);
+
+            addButton.addEventListener("click", () => {
+                const selectedStation = optionsElement.value;
+
+                window.stations.addStation(selectedStation);
+                optionsElement.value = "";
+
+                updateAddButtonStatus();
+
+                window.stations.rerender();
+            });
+
+            updateAddButtonStatus();
+
+            window.stations = new Stations();
+        });
+    </script>
+</head>
+<body>
+    <div id="loader-container">
+        <span class="loader"></span>
+    </div>
+
+    <div class="container">
+        <div class="section">
+            <h2>Stationen</h2>
+
+            <ul id="stations">
+                <!-- station list -->
+            </ul>
+
+            <li class="template station" id="template-station">
+                <div class="header">
+                    <span class="name"></span>
+                    <button class="remove">Remove</button>
+                </div>
+                <div class="directions">
+                </div>
+            </li>
+
+            <div class="template line" id="template-line">
+                <label>
+                    <input type="checkbox">
+                    <span class="direction"></span>
+                </label>
+            </div>
+
+            <div class="new-station">
+                <select placeholder="Station" id="station-picker">
+                </select>
+                
+                <button type="button" class="add" id="add-station" disabled>Add station</button>
+            </div>
+            
+            <button type="button" class="update" id="update-stations">Update</button>
+        </div>
+
+        <div class="section">
+            <h2>Display Mode</h2>
+            <form method="GET">
+                <label for="displayMode">Mode:</label>
+                <br>
+                <select id="displayMode" name="displayMode">
+                    <option value="two_lines">Two lines per page</option>
+                    <option value="one_line">One line per page</option>
+                </select>
+                <br>
+                <button type="submit" class="update">Update</button>
+            </form>
+        </div>
+        
+        <div class="section">
+            <h2>Wifi</h2>
+            <form method="POST" action="/">
+                <label for="wifiName">Name:</label>
+                <br>
+                <input id="wifiName" type="text" name="wifiName">
+                <br>
+                <label for="wifiPassword">Password:</label>
+                <br>
+                <input id="wifiPassword" type="password" name="wifiPassword">
+                <br>
+                <button type="submit" class="update">Update</button>
+            </form>
+        </div>
+        
+        <div class="section">
+            <h2>Anzeige starten</h2>
+            <a href="/start" class="update">Starten</a>
+        </div>
+
+        <div class="section">
+            <h2>Firmware</h2>
+            <p id="fw-version">Version: ...</p>
+            <button type="button" class="update" id="check-ota">Nach Update suchen</button>
+            <p id="ota-status"></p>
+        </div>
+    </div>
+    <script>
+        window.addEventListener("load", async () => {
+            const fwEl = document.getElementById("fw-version");
+            const statusEl = document.getElementById("ota-status");
+            const btn = document.getElementById("check-ota");
+            try {
+                const r = await fetch("/ota/status");
+                if (r.ok) {
+                    const data = await r.json();
+                    fwEl.textContent = "Version: v" + data.version;
+                }
+            } catch (_) {}
+            btn.addEventListener("click", async () => {
+                btn.disabled = true;
+                statusEl.textContent = "Suche nach Update...";
+                try {
+                    const r = await fetch("/ota/check", { method: "POST" });
+                    const data = await r.json();
+                    statusEl.textContent = data.message || "Fertig";
+                } catch (e) {
+                    statusEl.textContent = "Fehler bei der Update-Prüfung";
+                } finally {
+                    btn.disabled = false;
+                }
+            });
+        });
+    </script>
+</body>
+</html>

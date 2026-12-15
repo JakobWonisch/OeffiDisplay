@@ -1,0 +1,191 @@
+#include <Arduino.h>
+
+#include "admin_server.h"
+#include "config.h"
+#include "display.h"
+#include "display_state.h"
+#include "networking.h"
+#include "ota_updater.h"
+#include "persistence.h"
+#include "realtime_client.h"
+
+namespace {
+
+enum class AppMode {
+    AP_SETUP,
+    WIFI_CONNECTING,
+    RUNNING,
+};
+
+Display display;
+AdminServer adminServer;
+oeffi::DisplayState displayState(DISPLAY_CHARACTERS, REALTIME_NUMBER_DEPARTURES);
+
+AppMode mode = AppMode::AP_SETUP;
+uint32_t apStartMs = 0;
+uint32_t lastApDrawMs = 0;
+uint32_t lastWifiDrawMs = 0;
+uint32_t lastRealtimeMs = 0;
+uint32_t wifiConnectedAtMs = 0;
+uint32_t lastOtaCheckMs = 0;
+bool initialOtaDone = false;
+bool firmwareMarkedValid = false;
+
+String wifiSsid;
+String wifiPass;
+
+void enterWifiConnecting() {
+    networking::stopHotspot();
+    if (!persistence::loadWifiCredentials(wifiSsid, wifiPass)) {
+        Serial.println("[main] No Wi-Fi credentials stored; staying in AP setup");
+        networking::startHotspot();
+        mode = AppMode::AP_SETUP;
+        apStartMs = millis();
+        display.showLines("Kein WLAN", "gespeichert", "WIFI:", AP_SSID);
+        return;
+    }
+    networking::startWifiStation(wifiSsid, wifiPass);
+    mode = AppMode::WIFI_CONNECTING;
+    lastWifiDrawMs = 0;
+}
+
+void enterRunning() {
+    mode = AppMode::RUNNING;
+    wifiConnectedAtMs = millis();
+    lastRealtimeMs = 0;  // Fetch immediately
+    networking::startMdns();
+    configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
+
+    if (!firmwareMarkedValid) {
+        ota_updater::markCurrentFirmwareValid();
+        firmwareMarkedValid = true;
+    }
+
+    String ipStr = WiFi.localIP().toString();
+    std::string truncSsid = oeffi::utf8Truncate(wifiSsid.c_str(), DISPLAY_CHARACTERS);
+    display.showLines(truncSsid.c_str(), "verbunden!", ipStr.c_str());
+    Serial.printf("[main] Connected to '%s' (%s)\n", wifiSsid.c_str(), ipStr.c_str());
+}
+
+}  // namespace
+
+void setup() {
+    Serial.begin(115200);
+    delay(200);
+    Serial.printf("\n[main] OeffiDisplay v%s booting...\n", FIRMWARE_VERSION);
+
+    display.begin();
+    networking::startHotspot();
+
+    adminServer.begin([]() -> ota_updater::OtaCheckResult {
+        if (!networking::isWifiConnected()) {
+            ota_updater::OtaCheckResult r;
+            r.message = "Kein WLAN verbunden";
+            return r;
+        }
+        lastOtaCheckMs = millis();
+        initialOtaDone = true;
+        return ota_updater::checkAndApply(display, false);
+    });
+
+    apStartMs = millis();
+    mode = AppMode::AP_SETUP;
+    display.showWifiSetup(AP_UPTIME_AFTER_BOOT_MS / 1000, false);
+}
+
+void loop() {
+    adminServer.handleClient();
+    uint32_t now = millis();
+
+    switch (mode) {
+        case AppMode::AP_SETUP: {
+            if (adminServer.wasStartRequested()) {
+                adminServer.resetStartRequested();
+                delay(300);  // Allow startup.html response to flush
+                enterWifiConnecting();
+                break;
+            }
+
+            uint32_t elapsed = now - apStartMs;
+            if (!adminServer.wasClientSeen() && elapsed >= AP_UPTIME_AFTER_BOOT_MS) {
+                Serial.println("[main] Setup window elapsed; connecting to Wi-Fi");
+                enterWifiConnecting();
+                break;
+            }
+
+            if (now - lastApDrawMs >= 1000) {
+                lastApDrawMs = now;
+                int secsLeft =
+                    elapsed < AP_UPTIME_AFTER_BOOT_MS
+                        ? static_cast<int>((AP_UPTIME_AFTER_BOOT_MS - elapsed + 500) / 1000)
+                        : 0;
+                display.showWifiSetup(secsLeft, adminServer.wasClientSeen());
+            }
+            delay(10);
+            break;
+        }
+
+        case AppMode::WIFI_CONNECTING: {
+            if (networking::isWifiConnected()) {
+                enterRunning();
+                break;
+            }
+
+            if (lastWifiDrawMs == 0 || now - lastWifiDrawMs >= 2000) {
+                lastWifiDrawMs = now;
+                std::string truncSsid = oeffi::utf8Truncate(wifiSsid.c_str(), DISPLAY_CHARACTERS);
+                display.showLines("Verbinde mit", truncSsid.c_str());
+            }
+            delay(50);
+            break;
+        }
+
+        case AppMode::RUNNING: {
+            if (adminServer.wasStartRequested()) {
+                adminServer.resetStartRequested();
+                delay(300);  // Allow startup.html response to flush
+                enterWifiConnecting();
+                break;
+            }
+
+            if (!networking::isWifiConnected()) {
+                Serial.println("[main] Wi-Fi lost; reconnecting...");
+                mode = AppMode::WIFI_CONNECTING;
+                lastWifiDrawMs = 0;
+                break;
+            }
+
+            if (lastRealtimeMs == 0 || now - lastRealtimeMs >= REALTIME_INTERVAL_MS) {
+                lastRealtimeMs = now;
+                auto stops = persistence::loadStops();
+                if (stops.empty()) {
+                    display.showLines("Keine Station", "ausgewählt");
+                } else {
+                    std::vector<oeffi::Departure> departures;
+                    std::string error;
+                    if (realtime_client::fetchDepartures(stops, departures, &error)) {
+                        auto frame =
+                            displayState.update(departures, persistence::loadDisplayMode());
+                        display.showFrame(frame);
+                    } else {
+                        std::string truncErr =
+                            oeffi::utf8Truncate(error, DISPLAY_CHARACTERS);
+                        display.showLines("Loading failed", truncErr.c_str());
+                    }
+                }
+            }
+
+            // Periodic auto-pull OTA check from GitHub Releases
+            bool dueForInitial = !initialOtaDone && (now - wifiConnectedAtMs >= OTA_INITIAL_DELAY_MS);
+            bool dueForPeriodic = initialOtaDone && (now - lastOtaCheckMs >= OTA_CHECK_INTERVAL_MS);
+            if (dueForInitial || dueForPeriodic) {
+                initialOtaDone = true;
+                lastOtaCheckMs = now;
+                ota_updater::checkAndApply(display);
+            }
+
+            delay(10);
+            break;
+        }
+    }
+}
