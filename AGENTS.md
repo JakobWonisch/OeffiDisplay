@@ -12,7 +12,9 @@ Wiener Linien departure display in two hardware variants built from one repo:
 
 The firmware is C++ (Arduino framework) built with PlatformIO. `api-proxy/` is a legacy Flask
 service kept for reference — the firmware calls the Wiener Linien realtime API directly over
-HTTPS. `data-cleanup/` is an offline CPython script turning Wiener Linien OGD CSVs into
+HTTPS. `theft-beacon/` is a tiny Go service (scratch Docker image) receiving Wi-Fi scan
+beacons when the battery variant runs in stolen mode. `data-cleanup/` is an offline CPython
+script turning Wiener Linien OGD CSVs into
 `assets/clean-stops.csv`. `model/` holds STL files for the 3D-printed housing; `http/` holds a
 sample API request.
 
@@ -67,6 +69,13 @@ fast Wi-Fi connect → fetch departures → render (stub) → maybe daily OTA �
   `battery_power::isFullRefreshDue()`. Call `display.hibernate()` before deep sleep.
 - OTA needs NTP time for GitHub TLS cert validation; `runDailyOtaCheck` syncs `configTime` first
   (`NTP_SYNC_TIMEOUT_MS`).
+- `src/battery/theft.cpp`: stolen mode. If the configured Wi-Fi is unreachable for
+  `STOLEN_AFTER_MISSES` consecutive wakes, the device wakes every
+  `STOLEN_WAKE_INTERVAL_US`, scans networks, reconnects if home Wi-Fi reappears, else POSTs
+  the scan (BSSIDs/SSIDs/RSSI/channel) to `THEFT_BEACON_URL` over the first usable open
+  network. APs that connect but can't deliver (captive portal, filtered egress, server down)
+  are BSSID-blacklisted for `STOLEN_BLACKLIST_US` in RTC memory. Only HTTP 204 counts as
+  delivered (portal 200s must not fake success). `theft-beacon/` holds the Go receiver.
 
 ## Build / release
 
@@ -102,6 +111,10 @@ space).
   must exist in `assets/admin.html` or the build fails.
 - Battery: Wi-Fi connect is the dominant power draw — keep the RTC BSSID/channel cache working;
   every flash write (mark-valid, NVS) costs energy, so avoid `WiFi.persistent(true)`.
+- Stolen mode trades battery for recoverability (minute-wake scanning is expensive — fine,
+  it's a theft scenario). `esp_timer_get_time()` survives deep sleep and backs the blacklist
+  expiry; blacklist/miss state lives in `RTC_DATA_ATTR`, so a power-cycled device simply
+  re-arms after `STOLEN_AFTER_MISSES` wakes.
 
 ## Running / checking
 

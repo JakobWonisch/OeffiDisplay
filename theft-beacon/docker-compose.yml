@@ -1,0 +1,14 @@
+services:
+  theft-beacon:
+    build: .
+    restart: unless-stopped
+    # Bound to localhost: terminate TLS at your reverse proxy (Caddy, Traefik,
+    # nginx) and forward. The device speaks HTTPS with relaxed cert checking,
+    # so any valid cert on your domain works.
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      BEACON_TOKEN: ${BEACON_TOKEN:?Set BEACON_TOKEN in .env or the environment}
+      # DATA_DIR: /data
+    volumes:
+      - ./data:/data

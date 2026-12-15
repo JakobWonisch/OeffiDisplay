@@ -41,3 +41,34 @@ static constexpr uint8_t EINK_ROTATION = 0;
 
 // Periodic full refresh clears partial-refresh ghosting (30 s * 60 = 30 min).
 static constexpr uint32_t EINK_FULL_REFRESH_EVERY_N_WAKES = 60;
+
+// Anti-theft ("stolen mode"): if the configured home Wi-Fi is unreachable for
+// STOLEN_AFTER_MISSES consecutive wakes, the device assumes it was taken. It
+// then wakes every STOLEN_WAKE_INTERVAL_US, scans for networks and tries to
+// POST the scan (BSSIDs + RSSI — enough for Wi-Fi geolocation lookups) to
+// THEFT_BEACON_URL via the first usable open network. Open networks that give
+// an IP but no working internet are blacklisted for STOLEN_BLACKLIST_US so the
+// next wake tries a different one. The blacklist and miss counter live in RTC
+// memory (survive deep sleep, not power loss — a power-cycled device simply
+// re-enters stolen mode after the miss threshold).
+static constexpr uint32_t STOLEN_AFTER_MISSES = 2;
+static constexpr uint64_t STOLEN_WAKE_INTERVAL_US = 60ULL * 1000ULL * 1000ULL;  // 60 s
+static constexpr int64_t STOLEN_BLACKLIST_US = 24LL * 60LL * 60LL * 1000LL * 1000LL;  // 24 h
+static constexpr size_t STOLEN_BLACKLIST_MAX = 8;
+static constexpr size_t STOLEN_PAYLOAD_MAX_NETWORKS = 25;
+static constexpr uint32_t STOLEN_MAX_ATTEMPTS_PER_WAKE = 5;
+static constexpr uint32_t STOLEN_SCAN_TIMEOUT_MS = 15000;
+static constexpr uint32_t STOLEN_OPEN_WIFI_TIMEOUT_MS = 8000;
+static constexpr uint32_t STOLEN_DHCP_TIMEOUT_MS = 5000;
+static constexpr uint32_t STOLEN_BEACON_TIMEOUT_MS = 10000;
+
+// Beacon endpoint + shared secret. Override via build_flags, e.g.
+//   -DTHEFT_BEACON_URL=\"https://beacon.example.com/v1/beacon\"
+//   -DTHEFT_BEACON_TOKEN=\"...\"
+// (or put them in a platformio `extra_configs` ini kept out of git).
+#ifndef THEFT_BEACON_URL
+#define THEFT_BEACON_URL "https://beacon.example.com/v1/beacon"
+#endif
+#ifndef THEFT_BEACON_TOKEN
+#define THEFT_BEACON_TOKEN ""
+#endif

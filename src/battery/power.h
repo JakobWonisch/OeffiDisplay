@@ -36,8 +36,14 @@ bool isOtaCheckDue();
 // e-ink refresh to clear accumulated partial-refresh ghosting.
 bool isFullRefreshDue();
 
-// Enters deep sleep: wakes after WAKE_INTERVAL_US or when the reed switch
+// RTC wake counter (bumped in begin(), survives deep sleep).
+uint32_t bootCount();
+
+// Enters deep sleep: wakes after intervalUs or when the reed switch
 // closes. Never returns.
+[[noreturn]] void sleepDeep(uint64_t intervalUs);
+
+// Enters deep sleep for the regular WAKE_INTERVAL_US. Never returns.
 [[noreturn]] void sleepUntilNextWake();
 
 }  // namespace battery_power

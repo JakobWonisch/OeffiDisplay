@@ -10,6 +10,7 @@
 #include "persistence.h"
 #include "power.h"
 #include "realtime_client.h"
+#include "theft.h"
 
 namespace {
 
@@ -121,7 +122,29 @@ void setup() {
         haveCreds = persistence::loadWifiCredentials(wifiSsid, wifiPass);
     }
 
-    if (!haveCreds || !battery_power::connectWifi(wifiSsid, wifiPass)) {
+    bool connected = haveCreds && battery_power::connectWifi(wifiSsid, wifiPass);
+
+    if (connected) {
+        theft::clearHomeMisses();
+    } else if (haveCreds) {
+        bool enteredStolenMode = theft::noteHomeMiss();
+        if (theft::isStolenMode()) {
+            if (enteredStolenMode) {
+                // E-ink keeps its image through deep sleep: flag the device as
+                // reported stolen to whoever is looking at it.
+                display.showLines("GERAET ALS", "GESTOHLEN", "GEMELDET");
+            }
+            connected = theft::runCycle(wifiSsid, wifiPass);
+            if (connected) {
+                theft::clearHomeMisses();
+            } else {
+                display.hibernate();
+                battery_power::sleepDeep(STOLEN_WAKE_INTERVAL_US);
+            }
+        }
+    }
+
+    if (!connected) {
         display.showLines("WLAN Fehler", haveCreds ? "kein Empfang" : "nicht konfig.");
         delay(500);  // Let the e-ink refresh finish before hibernating
         display.hibernate();

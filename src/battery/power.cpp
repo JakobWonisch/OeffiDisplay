@@ -96,8 +96,12 @@ bool isFullRefreshDue() {
     return rtc.bootCount % EINK_FULL_REFRESH_EVERY_N_WAKES == 0;
 }
 
-[[noreturn]] void sleepUntilNextWake() {
-    esp_sleep_enable_timer_wakeup(WAKE_INTERVAL_US);
+uint32_t bootCount() {
+    return rtc.bootCount;
+}
+
+[[noreturn]] void sleepDeep(uint64_t intervalUs) {
+    esp_sleep_enable_timer_wakeup(intervalUs);
 
     if (!isReedClosed()) {
         // A closed reed switch would fire the GPIO wakeup immediately after
@@ -112,9 +116,13 @@ bool isFullRefreshDue() {
     }
 
     Serial.printf("[sleep] Deep sleep for %llus\n",
-                  static_cast<unsigned long long>(WAKE_INTERVAL_US / 1000000ULL));
+                  static_cast<unsigned long long>(intervalUs / 1000000ULL));
     Serial.flush();
     esp_deep_sleep_start();
+}
+
+[[noreturn]] void sleepUntilNextWake() {
+    sleepDeep(WAKE_INTERVAL_US);
 }
 
 }  // namespace battery_power
