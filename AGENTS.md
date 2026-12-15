@@ -54,3 +54,6 @@ Stop selection wire format: `stopId+lineId-directionId[-lineId-directionId...]`,
   `GET /oeffi?stops=4411%2B301-1`.
 - Proxy deploy: see `api-proxy/readme.md` (Docker, host port 9015).
 - Root `requirements.txt` is dev tooling only (esptool, font_to_py).
+- NixOS: `nix develop` provides Python (flask, gunicorn, requests, freetype-py, font_to_py, pyserial) plus
+  `esptool`, `mpremote`, `micropython` (unix port) and `picocom`. esptool's insecure-flagged `ecdsa` dep is
+  permitted via `allowInsecurePredicate` in `flake.nix`.
