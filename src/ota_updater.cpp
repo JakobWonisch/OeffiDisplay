@@ -70,7 +70,9 @@ bool fetchLatestRelease(oeffi::ReleaseAssetInfo& outInfo, std::string& outError)
 
     outInfo = oeffi::extractReleaseAsset(doc, OTA_ASSET_NAME);
     if (!outInfo.found) {
-        outError = "Kein firmware.bin Asset im Release";
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Kein %s Asset im Release", OTA_ASSET_NAME);
+        outError = buf;
         return false;
     }
     return true;

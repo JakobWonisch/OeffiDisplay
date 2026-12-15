@@ -4,60 +4,106 @@ Guide for AI agents working on Öffi Display. See `readme.md` for the user-facin
 
 ## What this is
 
-ESP32 + SH1106 OLED desk display showing live Wiener Linien departures for selected stops. The firmware is C++
-(Arduino framework) built with PlatformIO. `api-proxy/` is a legacy Flask service kept for reference — the C++
-firmware calls the Wiener Linien realtime API directly over HTTPS. `data-cleanup/` is an offline CPython script
-turning Wiener Linien OGD CSVs into `assets/clean-stops.csv`. `model/` holds STL files for the 3D-printed housing;
-`http/` holds a sample API request.
+Wiener Linien departure display in two hardware variants built from one repo:
 
-## Firmware flow (`src/`)
+- **wall** (`env:esp32dev`): ESP32 + SH1106 OLED, wall-powered, always on, admin AP at boot.
+- **battery** (`env:xiao-esp32c3`): Seeed XIAO ESP32-C3 + e-ink (stubbed), battery-powered, deep
+  sleep between wakes every 30 s, reed switch triggers setup mode.
 
-`main.cpp` -> `setup()` / `loop()` state machine: `AP_SETUP` -> `WIFI_CONNECTING` -> `RUNNING`
+The firmware is C++ (Arduino framework) built with PlatformIO. `api-proxy/` is a legacy Flask
+service kept for reference — the firmware calls the Wiener Linien realtime API directly over
+HTTPS. `data-cleanup/` is an offline CPython script turning Wiener Linien OGD CSVs into
+`assets/clean-stops.csv`. `model/` holds STL files for the 3D-printed housing; `http/` holds a
+sample API request.
 
-- `src/admin_server.cpp`: open AP "Öffi Display" at 192.168.0.1, `WebServer` on port 80; also reachable at
-  `http://oeffi.local` (mDNS) once on wifi. Routes: `/` (GET+POST, admin page; applies `?stops=`,
-  `?displayMode=`, `wifiName=`/`wifiPassword=` args), `/stops` (gzipped stop catalogue JSON), `/start`,
-  `/ota/status`, `/ota/check` (POST). Closes after `AP_UPTIME_AFTER_BOOT_MS` unless a client connected.
-- `src/networking.cpp`: AP on/off, STA connect, mDNS.
-- `src/realtime_client.cpp`: polls `https://www.wienerlinien.at/ogd_realtime/monitor` directly every
-  `REALTIME_INTERVAL_MS` via `WiFiClientSecure` + `HTTPClient`, streaming the response through an ArduinoJson
-  filter (`client.setInsecure()` — no CA pinning for polling).
-- `lib/oeffi_core/`: platform-independent logic — `display_state.cpp` (paging: two-lines and one-line display
-  modes), `wiener_linien_parser.cpp` (DIVA matching + departure extraction), `stop_parser.cpp` (stop query/JSON),
-  `semver.cpp` (OTA version compare). Unit-tested on the host (`test/test_core`, `pio test -e native`).
-- `src/display.cpp`: `Display` wraps `U8G2_SH1106_128X64_NONAME_F_HW_I2C` (SDA 21 / SCL 22, `DISPLAY_ROTATION`
-  in `config.h`), renders `DisplayFrame`s produced by `DisplayState`.
-- `src/persistence.cpp`: `Preferences`/NVS keys `stops`, `wifi_ssid`/`wifi_pass`, `disp_mode` — no JSON files.
-- `src/ota_updater.cpp`: polls GitHub Releases for a newer SemVer tag, downloads `firmware.bin` to the inactive
-  OTA partition (`partitions.csv`), reboots, marks firmware valid after wifi connects (rollback protection).
-- `include/config.h`: all tunables (pins, timeouts, OTA repo, display width).
-- `include/github_root_cas.h`: embedded root CAs used to validate GitHub TLS for OTA downloads.
-- `scripts/embed_assets.py` (pre-build): splits `assets/admin.html` around the `"{{active-stations}}"` and
-  `{{display-mode}}` placeholders into prefix/mid/suffix byte arrays and gzips `startup.html` +
-  `clean-stops.csv` (as JSON) into `include/generated_assets.h` (gitignored, regenerated on build).
+## Variants (`platformio.ini`, `src/`)
 
-Stop selection wire format: `stopId+lineId-directionId[-lineId-directionId...]`, comma-separated per stop.
-Parsed by `oeffi::parseStopsQuery` (numeric IDs enforced, `+` arrives URL-decoded as space).
+Shared code lives at the top level of `src/`; variant-specific code lives in `src/wall/` and
+`src/battery/`, selected per env via `build_src_filter` (`-<battery/>` or `-<wall/>`). Each env
+defines `-DVARIANT_WALL` / `-DVARIANT_BATTERY`; `include/config.h` dispatches to
+`include/config_wall.h` / `include/config_battery.h` and holds shared constants (AP, mDNS,
+OTA repo, display width). `include/display.h` declares the one `Display` interface both
+variants implement (`src/<variant>/display.cpp`).
+
+- `src/admin_server.cpp`: open AP "Öffi Display" at 192.168.0.1, `WebServer` on port 80; also
+  reachable at `http://oeffi.local` (mDNS) once on wifi. Routes: `/` (GET+POST, admin page;
+  applies `?stops=`, `?displayMode=`, `wifiName=`/`wifiPassword=` args), `/stops` (gzipped stop
+  catalogue JSON), `/start`, `/ota/status`, `/ota/check` (POST).
+- `src/networking.cpp`, `src/realtime_client.cpp`, `src/persistence.cpp`, `src/ota_updater.cpp`:
+  shared (Preferences/NVS keys `stops`, `wifi_ssid`/`wifi_pass`, `disp_mode`).
+- `lib/oeffi_core/`: platform-independent logic — `display_state.cpp` (paging: two-lines and
+  one-line modes), `wiener_linien_parser.cpp` (DIVA matching + departure extraction),
+  `stop_parser.cpp` (stop query/JSON), `semver.cpp` (OTA version compare). Unit-tested on the
+  host (`test/test_core`, `pio test -e native`).
+
+### Wall variant flow (`src/wall/main.cpp`)
+
+`setup()` / `loop()` state machine: `AP_SETUP` -> `WIFI_CONNECTING` -> `RUNNING`. AP closes
+after `AP_UPTIME_AFTER_BOOT_MS` unless a client connected. OLED is
+`U8G2_SH1106_128X64_NONAME_F_HW_I2C` (SDA 21 / SCL 22, `DISPLAY_ROTATION`). Polls the WL
+monitor every `REALTIME_INTERVAL_MS`; OTA checks after `OTA_INITIAL_DELAY_MS` then every
+`OTA_CHECK_INTERVAL_MS`.
+
+### Battery variant flow (`src/battery/main.cpp`)
+
+Single-pass wake cycle in `setup()` (no `loop()` work): bump RTC boot counter → if reed switch
+closed / GPIO wakeup cause / no Wi-Fi creds → setup portal (`SETUP_PORTAL_MAX_MS` hard cap) →
+fast Wi-Fi connect → fetch departures → render (stub) → maybe daily OTA → deep sleep.
+
+- `src/battery/power.cpp`: `RTC_DATA_ATTR` state survives deep sleep — cached Wi-Fi
+  BSSID/channel for fast connect (skips the scan; falls back + re-caches on failure), wake
+  counter for the once-a-day OTA check (`OTA_CHECK_EVERY_N_WAKES`, failure just retries next
+  day), and the marked-valid firmware version for OTA rollback protection.
+- Reed switch: GPIO3 (XIAO D1, RTC-capable — must stay on GPIO0-5) wired to GND; closed = LOW.
+  Wake via `esp_deep_sleep_enable_gpio_wakeup(..., ESP_GPIO_WAKEUP_GPIO_LOW)` — the C3 has no
+  ext0/ext1 on this core. Wake is only armed while the switch is open, otherwise it would fire
+  immediately; an external pull-up is recommended.
+- `src/battery/display.cpp`: stub `Display` printing to Serial — swap in the e-ink driver later.
+- OTA needs NTP time for GitHub TLS cert validation; `runDailyOtaCheck` syncs `configTime` first
+  (`NTP_SYNC_TIMEOUT_MS`).
+
+## Build / release
+
+- `scripts/embed_assets.py` (pre-build): splits `assets/admin.html` around the
+  `"{{active-stations}}"` and `{{display-mode}}` placeholders into prefix/mid/suffix byte arrays
+  and gzips `startup.html` + `clean-stops.csv` (as JSON) into `include/generated_assets.h`
+  (gitignored, regenerated on build).
+- `scripts/version_flag.py` (pre-build): appends `-DFIRMWARE_VERSION` from the
+  `FIRMWARE_VERSION` env var (set by CI to the git tag; local builds use the config.h default).
+  Do NOT use `PLATFORMIO_BUILD_FLAGS` for this — it replaces `build_flags` wholesale.
+- OTA assets: releases attach `firmware-wall.bin`, `firmware-battery.bin`, and `firmware.bin`
+  (wall copy kept for pre-split devices still looking for that name). Each env sets
+  `OTA_ASSET_NAME` accordingly.
+- `[common]` in platformio.ini holds flags shared by the ESP envs; keep Arduino settings out of
+  `[env]` so `env:native` stays clean.
+
+Stop selection wire format: `stopId+lineId-directionId[-lineId-directionId...]`, comma-separated
+per stop. Parsed by `oeffi::parseStopsQuery` (numeric IDs enforced, `+` arrives URL-decoded as
+space).
 
 ## Constraints and gotchas
 
-- RAM is tight: stream large HTTPS responses through ArduinoJson filters (never buffer the full WL response),
-  serve assets from PROGMEM, keep admin page placeholders as split arrays.
+- RAM is tight: stream large HTTPS responses through ArduinoJson filters (never buffer the full
+  WL response), serve assets from PROGMEM, keep admin page placeholders as split arrays.
 - OLED: 16 characters per line (`DISPLAY_CHARACTERS`), 4 text rows = 2 slots of 2 rows. Use
-  `oeffi::utf8Truncate`/`utf8Length` — U8g2 handles UTF-8 glyphs (no umlaut transliteration needed anymore).
-- `DisplayState::update(departures, mode)` returns a `DisplayFrame`; only `display.showFrame` touches hardware.
-  Keep `lib/oeffi_core/` free of Arduino/hardware deps so `pio test -e native` keeps working (note: tests build
-  with ArduinoJson, which is host-compatible).
-- The admin page is injected in three parts: `ASSET_ADMIN_HTML_PREFIX` + stops JSON + `ASSET_ADMIN_HTML_MID` +
-  display mode string + `ASSET_ADMIN_HTML_SUFFIX`. Both placeholders must exist in `assets/admin.html` or the
-  build fails.
-- NTP time (`configTime`) is required for OTA TLS cert validation; realtime polling skips CA checks.
+  `oeffi::utf8Truncate`/`utf8Length` — U8g2 handles UTF-8 glyphs (no umlaut transliteration
+  needed anymore).
+- `DisplayState::update(departures, mode)` returns a `DisplayFrame`; only `display.showFrame`
+  touches hardware. Keep `lib/oeffi_core/` free of Arduino/hardware deps so `pio test -e native`
+  keeps working (note: tests build with ArduinoJson, which is host-compatible).
+- The admin page is injected in three parts: `ASSET_ADMIN_HTML_PREFIX` + stops JSON +
+  `ASSET_ADMIN_HTML_MID` + display mode string + `ASSET_ADMIN_HTML_SUFFIX`. Both placeholders
+  must exist in `assets/admin.html` or the build fails.
+- Battery: Wi-Fi connect is the dominant power draw — keep the RTC BSSID/channel cache working;
+  every flash write (mark-valid, NVS) costs energy, so avoid `WiFi.persistent(true)`.
 
 ## Running / checking
 
-- Build/flash: `pio run -e esp32dev` / `pio run -e esp32dev -t upload`; monitor: `pio device monitor`.
+- Build/flash wall: `pio run -e esp32dev` / `-t upload`; battery: `pio run -e xiao-esp32c3` /
+  `-t upload`; both: `pio run`. Monitor: `pio device monitor`.
 - Native unit tests: `pio test -e native` (needs no hardware).
-- CI: `.github/workflows/firmware.yml` builds the firmware; tagged `vX.Y.Z` releases attach `firmware.bin` for OTA.
-- NixOS: `nix develop` provides `platformio-core`, `esptool`, `picocom` and the Python deps for the legacy
-  api-proxy and `data-cleanup` tooling. esptool's insecure-flagged `ecdsa` dep is permitted via
-  `allowInsecurePredicate` in `flake.nix`.
+- CI: `.github/workflows/firmware.yml` builds both envs; tagged `vX.Y.Z` releases attach the
+  firmware binaries for OTA.
+- NixOS: `nix develop` provides `platformio-core`, `esptool`, `picocom` and the Python deps for
+  the legacy api-proxy and `data-cleanup` tooling. esptool's insecure-flagged `ecdsa` dep is
+  permitted via `allowInsecurePredicate` in `flake.nix`.
