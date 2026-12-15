@@ -113,6 +113,10 @@ Stolen mode is useless until pointed at a working beacon endpoint. In `include/c
 - Deploy the receiver first: `theft-beacon/` (`docker compose up -d --build`, set `BEACON_TOKEN` in `.env`, put a
   TLS proxy in front — see `theft-beacon/README.md`). The endpoint **must** answer `204` on success.
 - The token is sent as `Authorization: Bearer …`; keep it out of git (e.g. a private `extra_configs` ini).
+- For OTA-released firmware, don't hardcode it: the CI workflow bakes in `THEFT_BEACON_URL` (repo **variable**)
+  and `THEFT_BEACON_TOKEN` (repo **secret**) via `scripts/env_flags.py` — Settings → Secrets and variables →
+  Actions. Use a quote-/space-free token (hex or base64url). Caveat: the token is inside the released `.bin`, so
+  if your releases are public, treat it as extractable — it only keeps casual spam out.
 - Optional tuning in `config_battery.h`: `STOLEN_WAKE_INTERVAL_US`, `STOLEN_AFTER_MISSES`, scan/connect/HTTP
   timeouts, `STOLEN_BLACKLIST_US`, `STOLEN_MAX_ATTEMPTS_PER_WAKE`.
 - Wi-Fi credentials and stops are **not** compile-time settings — they're entered via the reed-switch setup portal

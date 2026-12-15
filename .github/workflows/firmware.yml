@@ -49,6 +49,11 @@ jobs:
       - name: Build firmware (wall + battery)
         env:
           FIRMWARE_VERSION: ${{ steps.version.outputs.version }}
+          # Baked into released binaries by scripts/env_flags.py so stolen-mode
+          # beacons reach the server. Repo-level variable + secret; unset is
+          # fine — config_battery.h defaults apply.
+          THEFT_BEACON_URL: ${{ vars.THEFT_BEACON_URL }}
+          THEFT_BEACON_TOKEN: ${{ secrets.THEFT_BEACON_TOKEN }}
         run: pio run -e esp32dev -e xiao-esp32c3
 
       - name: Stage firmware artifacts

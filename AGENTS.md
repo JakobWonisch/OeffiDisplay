@@ -83,9 +83,10 @@ fast Wi-Fi connect → fetch departures → render (stub) → maybe daily OTA �
   `"{{active-stations}}"` and `{{display-mode}}` placeholders into prefix/mid/suffix byte arrays
   and gzips `startup.html` + `clean-stops.csv` (as JSON) into `include/generated_assets.h`
   (gitignored, regenerated on build).
-- `scripts/version_flag.py` (pre-build): appends `-DFIRMWARE_VERSION` from the
-  `FIRMWARE_VERSION` env var (set by CI to the git tag; local builds use the config.h default).
-  Do NOT use `PLATFORMIO_BUILD_FLAGS` for this — it replaces `build_flags` wholesale.
+- `scripts/env_flags.py` (pre-build): appends `-D` flags for `FIRMWARE_VERSION`,
+  `THEFT_BEACON_URL`, `THEFT_BEACON_TOKEN` from same-named env vars (CI sets them from the git
+  tag / repo variables+secrets; local builds use the config.h defaults). Do NOT use
+  `PLATFORMIO_BUILD_FLAGS` for this — it replaces `build_flags` wholesale.
 - OTA assets: releases attach `firmware-wall.bin`, `firmware-battery.bin`, and `firmware.bin`
   (wall copy kept for pre-split devices still looking for that name). Each env sets
   `OTA_ASSET_NAME` accordingly.
