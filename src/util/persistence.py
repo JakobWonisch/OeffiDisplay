@@ -59,13 +59,11 @@ def saveCredentials(name, password):
         json.dump(data, f)
 
 def loadCredentials():
-    with open(f"{PERSISTENCE_PATH}/{PERSISTENCE_CREDENTIALS_NAME}", "r") as f:
-        try:
-            data = json.load(f)
-        except:
-            return None
-        
-        return data
+    try:
+        with open(f"{PERSISTENCE_PATH}/{PERSISTENCE_CREDENTIALS_NAME}", "r") as f:
+            return json.load(f)
+    except:
+        return None
 
 def saveDisplayMode(displayMode):
     if displayMode not in (DISPLAY_MODE_TWO_LINES, DISPLAY_MODE_ONE_LINE):

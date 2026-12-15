@@ -5,7 +5,7 @@ from util.renderer import getRenderer
 import urequests
 from util.networking import connectWifi, wifiConnected
 
-from constants import REALTIME_INTERVAL_S, REALTIME_MESSAGE_LINE_ID, REALTIME_PROXY_BASE_URL, WEBSERVER_UPTIME_AFTER_RESTART_S
+from constants import DISPLAY_CHARACTERS, REALTIME_INTERVAL_S, REALTIME_MESSAGE_LINE_ID, REALTIME_PROXY_BASE_URL, WEBSERVER_UPTIME_AFTER_RESTART_S
 from util.persistence import loadCredentials, loadDisplayMode, loadStops
 
 class Departure:
@@ -19,6 +19,9 @@ class Departure:
     def __str__(self):
         return str(self.line) + " " + str(self.direction) + "   " + str(self.countdown)
 
+class RealtimeError(Exception):
+    pass
+
 def encodeStop(stop):
     directionString  = '-'.join(map(lambda x: f"{x["lineId"]}-{x["directionId"]}", stop["directions"]))
     
@@ -30,18 +33,25 @@ def get_realtime(stopsList):
     
     try:
         response = urequests.get(f"{REALTIME_PROXY_BASE_URL}/oeffi?{params}")
-        
+    except Exception as e:
+        print("realtime request failed: " + str(e))
+        raise RealtimeError("no connection")
+    
+    try:
         if response.status_code != 200:
-            return []
+            print("realtime proxy returned " + str(response.status_code))
+            raise RealtimeError("proxy HTTP " + str(response.status_code))
 
         j = response.json()
 
-        result = list(map(lambda x: Departure(x["line"], x["direction"], x["trip"], x["countdown"]), j))
-
-        return result
-    except:
-        print("no network connection")
-        return []
+        return list(map(lambda x: Departure(x["line"], x["direction"], x["trip"], x["countdown"]), j))
+    except RealtimeError:
+        raise
+    except Exception as e:
+        print("invalid realtime response: " + str(e))
+        raise RealtimeError("bad response")
+    finally:
+        response.close()
 
 async def updateData():
     renderer = getRenderer()
@@ -61,8 +71,12 @@ async def updateData():
                 ])
             renderer.show()
         else:
-            departures = get_realtime(stopsList)
-            renderer.updateDepartures(departures, loadDisplayMode())
+            try:
+                departures = get_realtime(stopsList)
+            except RealtimeError as e:
+                renderer.renderError(["Loading failed", str(e)[:DISPLAY_CHARACTERS]])
+            else:
+                renderer.updateDepartures(departures, loadDisplayMode())
             
         # TODO: use low power mode of esp32
         await asyncio.sleep(REALTIME_INTERVAL_S)
