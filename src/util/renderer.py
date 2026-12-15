@@ -6,7 +6,13 @@ import external.sh1106 as sh1106
 from external.writer import Writer
 import external.helvetica as helvetica
 
-from constants import DISPLAY_CHARACTERS, REALTIME_MESSAGE_LINE_ID, REALTIME_NUMBER_DEPARTURES
+from constants import (
+    DEFAULT_DISPLAY_MODE,
+    DISPLAY_CHARACTERS,
+    DISPLAY_MODE_ONE_LINE,
+    REALTIME_MESSAGE_LINE_ID,
+    REALTIME_NUMBER_DEPARTURES,
+)
 from external.umlaut import remove_umlaut
 
 
@@ -17,34 +23,61 @@ class Renderer:
         self.lines = []
         self.page = 0
         self.departureNumber = -1
+        self.displayMode = DEFAULT_DISPLAY_MODE
         
-    def updateDepartures(self, departures):
+    def updateDepartures(self, departures, displayMode=DEFAULT_DISPLAY_MODE):
+        if displayMode != self.displayMode:
+            self.displayMode = displayMode
+            self.page = 0
+            self.departureNumber = -1
+
         self.departures = departures
         self.lines = sorted(list(set([f"{x.line}|{x.trip}" for x in self.departures])))
-        
-        # print("d:")
-        # print(self.departureNumber)
-        # print(self.page)
-        self.departureNumber += 1
-        
-        if self.departureNumber >= REALTIME_NUMBER_DEPARTURES:
-            self.departureNumber = 0
-            self.page += 1
-            
-            if self.page >= (len(self.lines) / 2):
-                self.page = 0
-        
-        # the number of lines can shrink between updates
-        if self.page * 2 >= len(self.lines):
+
+        if len(self.lines) == 0:
             self.page = 0
+            self.departureNumber = -1
+            self.render()
+            return
+        
+        if self.displayMode == DISPLAY_MODE_ONE_LINE:
+            if self.departureNumber < 0:
+                self.departureNumber = 0
+                self.page = 0
+            else:
+                self.page += 1
+                if self.page >= len(self.lines):
+                    self.page = 0
+        else:
+            self.departureNumber += 1
+            
+            if self.departureNumber >= REALTIME_NUMBER_DEPARTURES:
+                self.departureNumber = 0
+                self.page += 1
                 
-        # print("---")
-        # print(self.departureNumber)
-        # print(self.page)
+                if self.page >= (len(self.lines) / 2):
+                    self.page = 0
+
+            # the number of lines can shrink between updates
+            if self.page * 2 >= len(self.lines):
+                self.page = 0
+                
         self.render()
         
     def render(self):
         self.clear()
+
+        if self.displayMode == DISPLAY_MODE_ONE_LINE:
+            if len(self.lines) <= self.page:
+                self.drawLine(0, [
+                    "No departures",
+                    "available",
+                    ])
+                self.show()
+                return
+
+            self.renderAllDeparturesForLine(self.lines[self.page])
+            return
         
         if len(self.lines) <= self.page * 2:
             self.clear()
@@ -59,6 +92,27 @@ class Renderer:
         
         if len(self.lines) > self.page * 2 + 1:
             self.renderDepartureForLine(self.lines[self.page * 2 + 1], 1)
+
+    def renderAllDeparturesForLine(self, lineAndTrip):
+        if lineAndTrip == REALTIME_MESSAGE_LINE_ID:
+            messages = sorted(list(filter(lambda x: x.line == REALTIME_MESSAGE_LINE_ID, self.departures)), key=lambda x: x.countdown)
+            self.drawLine(0, messages[0])
+            if len(messages) > 1:
+                self.drawLine(1, messages[1])
+            self.show()
+            return
+
+        parts = lineAndTrip.split("|")
+        line = parts[0]
+        trip = parts[1]
+
+        departures = sorted(list(filter(lambda x: x.line == line and x.trip == trip, self.departures)), key=lambda x: x.countdown)
+
+        self.drawLine(0, self.departureToText(departures[0]))
+        if len(departures) > 1:
+            self.drawLine(1, self.departureToText(departures[1]))
+
+        self.show()
     
     def renderError(self, texts):
         self.clear()
