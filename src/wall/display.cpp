@@ -2,6 +2,7 @@
 
 #include <Wire.h>
 #include <cstdio>
+#include <utility>
 
 Display::Display() : u8g2_(DISPLAY_ROTATION, U8X8_PIN_NONE, I2C_SCL_PIN, I2C_SDA_PIN) {}
 
@@ -25,16 +26,29 @@ void Display::showLines(const char* l0, const char* l1, const char* l2, const ch
     u8g2_.sendBuffer();
 }
 
-void Display::showFrame(const oeffi::DisplayFrame& frame) {
+void Display::showFrame(const oeffi::DisplayFrame& frame, bool starLeft) {
     if (frame.noDepartures) {
         showLines("No departures", "available");
         return;
     }
-    const char* l0 = frame.slots[0].visible ? frame.slots[0].topLine.c_str() : "";
-    const char* l1 = frame.slots[0].visible ? frame.slots[0].bottomLine.c_str() : "";
-    const char* l2 = frame.slots[1].visible ? frame.slots[1].topLine.c_str() : "";
-    const char* l3 = frame.slots[1].visible ? frame.slots[1].bottomLine.c_str() : "";
-    showLines(l0, l1, l2, l3);
+    std::string top[2];
+    const char* lines[4] = {"", "", "", ""};
+    for (int i = 0; i < 2; i++) {
+        const auto& slot = frame.slots[i];
+        if (!slot.visible) {
+            continue;
+        }
+        top[i] = slot.topLine;
+        // Departing-now marker wiggle: " *" <-> "* " (the marker always ends
+        // with " *", so swapping the last two bytes is UTF-8-safe).
+        if (starLeft && slot.departingNow && top[i].size() >= 2 &&
+            top[i].back() == '*') {
+            std::swap(top[i][top[i].size() - 2], top[i][top[i].size() - 1]);
+        }
+        lines[i * 2] = top[i].c_str();
+        lines[i * 2 + 1] = slot.bottomLine.c_str();
+    }
+    showLines(lines[0], lines[1], lines[2], lines[3]);
 }
 
 void Display::showWifiSetup(int secondsLeft, bool keepOpen) {

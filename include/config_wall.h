@@ -17,6 +17,10 @@ static constexpr uint32_t I2C_FREQ_HZ = 400000;
 // Realtime polling cadence
 static constexpr uint32_t REALTIME_INTERVAL_MS = 5000;
 
+// Departing-now marker animation: the trailing '*' wiggles between
+// " *" and "* " at this cadence.
+static constexpr uint32_t DEPARTING_STAR_ANIM_MS = 1000;
+
 // Auto-pull OTA settings (GitHub Releases)
 static constexpr uint32_t OTA_INITIAL_DELAY_MS = 15000;
 static constexpr uint32_t OTA_CHECK_INTERVAL_MS = 6UL * 60UL * 60UL * 1000UL;  // 6 hours

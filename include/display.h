@@ -18,7 +18,9 @@ class Display {
 
     void begin();
     void showLines(const char* l0, const char* l1 = "", const char* l2 = "", const char* l3 = "");
-    void showFrame(const oeffi::DisplayFrame& frame);
+    // starLeft renders a departing-now marker as "* " instead of " *"
+    // (animation phase; ignored on the e-ink variant).
+    void showFrame(const oeffi::DisplayFrame& frame, bool starLeft = false);
     void showWifiSetup(int secondsLeft, bool keepOpen);
     void showOtaProgress(const char* targetVersion, int percent);
 

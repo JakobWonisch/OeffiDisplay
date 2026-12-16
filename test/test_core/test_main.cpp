@@ -190,12 +190,14 @@ void test_display_state_formatting_and_utf8() {
     Departure d1{"U4", "Hütteldorf Bahnhof West", "R", 0};
     auto slot1 = DisplayState::formatDeparture(d1, 16);
     TEST_ASSERT_EQUAL_STRING("U4             *", slot1.topLine.c_str());
+    TEST_ASSERT_TRUE(slot1.departingNow);
     TEST_ASSERT_EQUAL(16, utf8Length(slot1.bottomLine));
     TEST_ASSERT_EQUAL_STRING("Hütteldorf Bahnh", slot1.bottomLine.c_str());
 
     Departure d2{"72A", "Gasometer U", "H", 12};
     auto slot2 = DisplayState::formatDeparture(d2, 16);
     TEST_ASSERT_EQUAL_STRING("72A           12", slot2.topLine.c_str());
+    TEST_ASSERT_FALSE(slot2.departingNow);
     TEST_ASSERT_EQUAL_STRING("Gasometer U", slot2.bottomLine.c_str());
 }
 

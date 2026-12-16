@@ -26,10 +26,14 @@ uint32_t apStartMs = 0;
 uint32_t lastApDrawMs = 0;
 uint32_t lastWifiDrawMs = 0;
 uint32_t lastRealtimeMs = 0;
+uint32_t lastStarAnimMs = 0;
 uint32_t wifiConnectedAtMs = 0;
 uint32_t lastOtaCheckMs = 0;
 bool initialOtaDone = false;
 bool firmwareMarkedValid = false;
+bool lastFrameValid = false;
+bool starLeft = false;
+oeffi::DisplayFrame lastFrame;
 
 String wifiSsid;
 String wifiPass;
@@ -159,20 +163,32 @@ void loop() {
                 lastRealtimeMs = now;
                 auto stops = persistence::loadStops();
                 if (stops.empty()) {
+                    lastFrameValid = false;
                     display.showLines("Keine Station", "ausgewählt");
                 } else {
                     std::vector<oeffi::Departure> departures;
                     std::string error;
                     if (realtime_client::fetchDepartures(stops, departures, &error)) {
-                        auto frame =
+                        lastFrame =
                             displayState.update(departures, persistence::loadDisplayMode());
-                        display.showFrame(frame);
+                        lastFrameValid = true;
+                        starLeft = false;
+                        display.showFrame(lastFrame);
                     } else {
+                        lastFrameValid = false;
                         std::string truncErr =
                             oeffi::utf8Truncate(error, DISPLAY_CHARACTERS);
                         display.showLines("Loading failed", truncErr.c_str());
                     }
                 }
+            }
+
+            // Wiggle the '*' of a currently-departing slot between " *" and "* ".
+            if (lastFrameValid && now - lastStarAnimMs >= DEPARTING_STAR_ANIM_MS &&
+                (lastFrame.slots[0].departingNow || lastFrame.slots[1].departingNow)) {
+                lastStarAnimMs = now;
+                starLeft = !starLeft;
+                display.showFrame(lastFrame, starLeft);
             }
 
             // Periodic auto-pull OTA check from GitHub Releases

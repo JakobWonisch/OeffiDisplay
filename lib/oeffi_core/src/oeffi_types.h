@@ -27,6 +27,8 @@ struct DisplaySlot {
     std::string topLine;
     std::string bottomLine;
     bool visible = false;
+    // countdown reached 0; displays that can redraw animate the '*' marker
+    bool departingNow = false;
 };
 
 struct DisplayFrame {

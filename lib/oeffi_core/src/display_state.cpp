@@ -28,9 +28,12 @@ DisplayState::DisplayState(size_t displayChars, size_t maxDepartures)
 DisplaySlot DisplayState::formatDeparture(const Departure& departure, size_t displayChars) {
     DisplaySlot slot;
     slot.visible = true;
+    slot.departingNow = departure.countdown <= 0;
 
+    // The departing-now marker occupies two columns (" *" resting, "* " in
+    // the alternate animation frame) so the '*' can wiggle in place.
     std::string countdownStr =
-        departure.countdown > 0 ? std::to_string(departure.countdown) : "*";
+        slot.departingNow ? " *" : std::to_string(departure.countdown);
 
     size_t cdLen = countdownStr.size();
     std::string lineTrunc =

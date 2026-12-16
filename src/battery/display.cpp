@@ -55,7 +55,7 @@ void Display::showLines(const char* l0, const char* l1, const char* l2, const ch
     renderLines(!full, l0, l1, l2, l3);
 }
 
-void Display::showFrame(const oeffi::DisplayFrame& frame) {
+void Display::showFrame(const oeffi::DisplayFrame& frame, bool /*starLeft*/) {
     if (frame.noDepartures) {
         showLines("No departures", "available");
         return;
