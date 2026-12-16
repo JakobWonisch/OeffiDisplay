@@ -31,12 +31,12 @@ static constexpr uint32_t SETUP_PORTAL_MAX_MS = 5UL * 60UL * 1000UL;
 // E-ink: Waveshare 1.54" 200x200 b/w (SSD1681, GxEPD2_154_D67) over 4-wire SPI.
 // XIAO C3 hardware SPI is SCK=D8(GPIO8), MOSI=D10(GPIO10); MISO(GPIO9) is unused.
 // CS/DC sit on D7/D6 (GPIO20/21, UART0 pins — free because Serial runs over USB-CDC).
-// RST=D3(GPIO5), BUSY=D2(GPIO4). Keep GPIO0-5 free for wake sources and I2C (GPIO6/7)
-// free for future sensors when changing these.
+// RST=D5(GPIO7), BUSY=D4(GPIO6). Keep GPIO0-5 free for wake sources when
+// changing these; note GPIO6/7 are the XIAO I2C pins if sensors are added later.
 static constexpr uint8_t EINK_CS_PIN = 20;
 static constexpr uint8_t EINK_DC_PIN = 21;
-static constexpr uint8_t EINK_RST_PIN = 5;
-static constexpr uint8_t EINK_BUSY_PIN = 4;
+static constexpr uint8_t EINK_RST_PIN = 7;
+static constexpr uint8_t EINK_BUSY_PIN = 6;
 static constexpr uint8_t EINK_ROTATION = 0;
 
 // Periodic full refresh clears partial-refresh ghosting (30 s * 60 = 30 min).
