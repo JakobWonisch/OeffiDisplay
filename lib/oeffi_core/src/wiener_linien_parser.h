@@ -9,6 +9,10 @@
 
 namespace oeffi {
 
+// The monitor response already nests 10 levels down to departureTime, which
+// is ArduinoJson's default limit — any deeper field would fail with TooDeep.
+constexpr uint8_t WIENER_LINIEN_JSON_NESTING_LIMIT = 20;
+
 // Builds an ArduinoJson filter that retains only the fields needed from
 // Wiener Linien's /ogd_realtime/monitor response so large responses can be
 // streamed directly over HTTPS without buffering in RAM.

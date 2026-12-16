@@ -61,7 +61,8 @@ bool fetchDepartures(
     JsonDocument filter = oeffi::makeWienerLinienFilter();
     JsonDocument doc;
     DeserializationError err =
-        deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+        deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter),
+                        DeserializationOption::NestingLimit(oeffi::WIENER_LINIEN_JSON_NESTING_LIMIT));
     http.end();
 
     if (err != DeserializationError::Ok) {

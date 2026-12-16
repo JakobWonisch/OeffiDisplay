@@ -139,7 +139,8 @@ bool parseWienerLinienJson(
     JsonDocument filter = makeWienerLinienFilter();
     JsonDocument doc;
     DeserializationError err =
-        deserializeJson(doc, rawJson, DeserializationOption::Filter(filter));
+        deserializeJson(doc, rawJson, DeserializationOption::Filter(filter),
+                        DeserializationOption::NestingLimit(WIENER_LINIEN_JSON_NESTING_LIMIT));
     if (err != DeserializationError::Ok) {
         return false;
     }

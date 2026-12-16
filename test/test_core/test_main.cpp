@@ -162,6 +162,30 @@ void test_wiener_linien_streaming_filter_parser() {
     TEST_ASSERT_EQUAL(3, deps[2].countdown);
 }
 
+void test_wiener_linien_deep_nesting() {
+    // Real responses can nest past ArduinoJson's default limit of 10
+    // (departureTime alone sits at level 10); filtered-out fields still count.
+    const std::string sample = R"({
+        "data": {"monitors": [{
+            "locationStop": {"properties": {"name": "60201211", "attributes": {"rbl": 4411}}},
+            "lines": [{
+                "name": "U4", "towards": "Heiligenstadt", "direction": "H",
+                "lineId": 304, "richtungsId": "1",
+                "departures": {"departure": [{
+                    "departureTime": {"countdown": 4},
+                    "vehicle": {"detail": {"deep": {"deeper": [{"deepest": 1}]}}}
+                }]}
+            }]
+        }]
+    }})";
+
+    auto stops = parseStopsQuery("4411+304-1");
+    std::vector<Departure> deps;
+    TEST_ASSERT_TRUE(parseWienerLinienJson(sample, stops, deps, 2));
+    TEST_ASSERT_EQUAL(1, deps.size());
+    TEST_ASSERT_EQUAL(4, deps[0].countdown);
+}
+
 void test_display_state_formatting_and_utf8() {
     Departure d1{"U4", "Hütteldorf Bahnhof West", "R", 0};
     auto slot1 = DisplayState::formatDeparture(d1, 16);
@@ -294,6 +318,7 @@ int main() {
     RUN_TEST(test_stops_json_roundtrip);
     RUN_TEST(test_build_wiener_linien_url);
     RUN_TEST(test_wiener_linien_streaming_filter_parser);
+    RUN_TEST(test_wiener_linien_deep_nesting);
     RUN_TEST(test_display_state_formatting_and_utf8);
     RUN_TEST(test_display_state_pagination);
     RUN_TEST(test_display_mode_strings);
