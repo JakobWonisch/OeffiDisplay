@@ -278,6 +278,51 @@ void test_display_state_one_line_mode() {
     TEST_ASSERT_EQUAL_STRING("U4             1", f4.slots[1].topLine.c_str());
 }
 
+void test_departure_rows() {
+    // Sorted line|trip order: 10A, 52, D, U4, U6 -> two pages of 3 rows.
+    std::vector<Departure> deps = {
+        {"10A", "Dest A", "H", 2},
+        {"10A", "Dest A", "H", 9},
+        {"52", "Westbahnhof", "H", 6},
+        {"D", "Ring", "H", 8},
+        {"U4", "Heiligenstadt", "H", 1},
+        {"U4", "Heiligenstadt", "H", 4},
+        {"U6", "Floridsdorf", "H", 4},
+    };
+    DepartureRow rows[3];
+
+    // Page 0, index 0: next departures of 10A, 52, D.
+    TEST_ASSERT_EQUAL(2, departureRows(deps, 0, 0, rows, 3));
+    TEST_ASSERT_TRUE(rows[0].valid);
+    TEST_ASSERT_EQUAL_STRING("10A", rows[0].line.c_str());
+    TEST_ASSERT_EQUAL_STRING("Dest A", rows[0].destination.c_str());
+    TEST_ASSERT_EQUAL(2, rows[0].countdown);
+    TEST_ASSERT_EQUAL_STRING("52", rows[1].line.c_str());
+    TEST_ASSERT_EQUAL_STRING("D", rows[2].line.c_str());
+
+    // Page 0, index 1: "the one after next"; groups with a single
+    // departure wrap modulo their count.
+    departureRows(deps, 0, 1, rows, 3);
+    TEST_ASSERT_EQUAL(9, rows[0].countdown);
+    TEST_ASSERT_EQUAL(6, rows[1].countdown);
+    TEST_ASSERT_EQUAL(8, rows[2].countdown);
+
+    // Page 1, index 0: U4 + U6; last row stays invalid (and is cleared).
+    departureRows(deps, 1, 0, rows, 3);
+    TEST_ASSERT_EQUAL_STRING("U4", rows[0].line.c_str());
+    TEST_ASSERT_EQUAL(1, rows[0].countdown);
+    TEST_ASSERT_EQUAL_STRING("U6", rows[1].line.c_str());
+    TEST_ASSERT_FALSE(rows[2].valid);
+
+    // Page index wraps modulo the page count.
+    departureRows(deps, 2, 0, rows, 3);
+    TEST_ASSERT_EQUAL_STRING("10A", rows[0].line.c_str());
+
+    // No departures -> 0 pages, all rows invalid.
+    TEST_ASSERT_EQUAL(0, departureRows({}, 0, 0, rows, 3));
+    TEST_ASSERT_FALSE(rows[0].valid);
+}
+
 void test_semver_comparison() {
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "1.0.1"));
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "v1.1.0"));
@@ -325,6 +370,7 @@ int main() {
     RUN_TEST(test_display_state_pagination);
     RUN_TEST(test_display_mode_strings);
     RUN_TEST(test_display_state_one_line_mode);
+    RUN_TEST(test_departure_rows);
     RUN_TEST(test_semver_comparison);
     RUN_TEST(test_github_release_filter);
     return UNITY_END();

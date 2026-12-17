@@ -1,35 +1,175 @@
 #include "display.h"
 
 #include <cstdio>
+#include <cstring>
+#include <esp_attr.h>
 
 namespace {
 
-// 4 text rows evenly spread over the 200x200 panel; a divider separates the
-// two departure slots (rows 1-2 from 3-4).
+using Eink = GxEPD2_BW<GxEPD2_154_D67, GxEPD2_154_D67::HEIGHT>;
+
+// Status/message screens (setup portal, errors): four rows spaced 1.5x the
+// font height (30 px), the block centered on the panel.
 constexpr int16_t TEXT_X = 4;
-constexpr int16_t LINE_BASELINE[4] = {30, 78, 126, 174};
-constexpr int16_t SLOT_DIVIDER_Y = 102;
+constexpr int16_t LINE_BASELINE[4] = {61, 91, 121, 151};
+
+// Departure slots: EINK_SLOTS_PER_PAGE evenly spaced groups of two text
+// rows (line + minutes on top, destination below). Every field gets its own
+// partial-refresh window; the minutes cells of all slots additionally share
+// one x-range, so a single vertical strip repaints all minute changes.
+constexpr int16_t TOP_BASELINE[EINK_SLOTS_PER_PAGE] = {21, 88, 154};
+constexpr int16_t BOTTOM_BASELINE[EINK_SLOTS_PER_PAGE] = {49, 116, 182};
+constexpr int16_t LINE_X = 4;
+constexpr int16_t DEST_X = 4;
+constexpr int16_t MINUTES_RIGHT_X = 196;
+// Left edge of the minutes strip; line/destination text is truncated so it
+// never reaches into the strip, keeping every field rect disjoint.
+constexpr int16_t MINUTES_STRIP_X = 150;
+constexpr int16_t FIELD_BAND_TOP_OFF = -18;  // field rect top = baseline - 18
+constexpr int16_t FIELD_BAND_H = 27;
+constexpr size_t LINE_CHARS = 14;
+constexpr size_t DEST_CHARS = 14;
+
+// Last-rendered field contents in RTC memory (survives deep sleep): a wake
+// repaints only the field windows that actually changed. pendingFull arms
+// the full-refresh waveform for the next render; slotsValid tracks whether
+// rendered.slots still matches what is on the panel (status screens
+// invalidate it).
+constexpr uint32_t RENDERED_MAGIC = 0x0EFF1D15;
+struct RenderedSlot {
+    char line[16];
+    char dest[24];
+    char minutes[8];
+};
+RTC_DATA_ATTR struct {
+    uint32_t magic;
+    uint8_t pendingFull;
+    uint8_t slotsValid;
+    RenderedSlot slots[EINK_SLOTS_PER_PAGE];
+} rendered;
+
+void ensureRenderedInit() {
+    if (rendered.magic == RENDERED_MAGIC) {
+        return;
+    }
+    std::memset(&rendered, 0, sizeof(rendered));
+    rendered.magic = RENDERED_MAGIC;
+    rendered.pendingFull = 1;  // first draw after cold boot = full refresh
+}
+
+void truncateInto(const std::string& s, size_t maxChars, char* out, size_t cap) {
+    std::string t = oeffi::utf8Truncate(s, maxChars);
+    std::strncpy(out, t.c_str(), cap - 1);
+    out[cap - 1] = '\0';
+}
+
+// field: 0 = line, 1 = destination, 2 = minutes
+void drawField(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2, int field, int slot,
+               const RenderedSlot* slots) {
+    const char* s;
+    int16_t x;
+    int16_t baseline;
+    if (field == 0) {
+        s = slots[slot].line;
+        x = LINE_X;
+        baseline = TOP_BASELINE[slot];
+    } else if (field == 1) {
+        s = slots[slot].dest;
+        x = DEST_X;
+        baseline = BOTTOM_BASELINE[slot];
+    } else {
+        s = slots[slot].minutes;
+        baseline = TOP_BASELINE[slot];
+        x = static_cast<int16_t>(MINUTES_RIGHT_X - u8g2.getUTF8Width(s));
+    }
+    if (s[0] == '\0') {
+        return;
+    }
+    u8g2.setCursor(x, baseline);
+    u8g2.print(s);
+}
+
+void drawAllFields(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
+                   const RenderedSlot* slots) {
+    for (int s = 0; s < EINK_SLOTS_PER_PAGE; s++) {
+        drawField(eink, u8g2, 0, s, slots);
+        drawField(eink, u8g2, 1, s, slots);
+        drawField(eink, u8g2, 2, s, slots);
+    }
+}
+
+// fullRefresh=false still uses a partial waveform over the whole panel
+// (cheap repaint when almost everything changed); true uses the full
+// refresh waveform for anti-ghosting maintenance.
+void refreshAll(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
+                const RenderedSlot* slots, bool fullRefresh) {
+    if (fullRefresh) {
+        eink.setFullWindow();
+    } else {
+        eink.setPartialWindow(0, 0, eink.width(), eink.height());
+    }
+    eink.firstPage();
+    do {
+        eink.fillScreen(GxEPD_WHITE);
+        drawAllFields(eink, u8g2, slots);
+    } while (eink.nextPage());
+}
+
+void refreshMinutesStrip(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
+                         const RenderedSlot* slots) {
+    eink.setPartialWindow(MINUTES_STRIP_X, 0, eink.width() - MINUTES_STRIP_X,
+                          eink.height());
+    eink.firstPage();
+    do {
+        eink.fillScreen(GxEPD_WHITE);
+        for (int s = 0; s < EINK_SLOTS_PER_PAGE; s++) {
+            drawField(eink, u8g2, 2, s, slots);
+        }
+    } while (eink.nextPage());
+}
+
+// field: 0 = line, 1 = destination (minutes use the strip instead)
+void refreshFieldRect(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2, int field,
+                    int slot, const RenderedSlot* slots) {
+    int16_t baseline = field == 0 ? TOP_BASELINE[slot] : BOTTOM_BASELINE[slot];
+    eink.setPartialWindow(0, baseline + FIELD_BAND_TOP_OFF, MINUTES_STRIP_X,
+                          FIELD_BAND_H);
+    eink.firstPage();
+    do {
+        eink.fillScreen(GxEPD_WHITE);
+        drawField(eink, u8g2, field, slot, slots);
+    } while (eink.nextPage());
+}
 
 }  // namespace
 
 Display::Display()
     : eink_(GxEPD2_154_D67(EINK_CS_PIN, EINK_DC_PIN, EINK_RST_PIN, EINK_BUSY_PIN)) {}
 
-void Display::begin() {
-    eink_.init(115200);
+void Display::begin(bool initial) {
+    // initial=false resumes after hibernate(): the panel's RAM and the image
+    // on screen survived deep sleep, so nothing is cleared or redrawn.
+    eink_.init(115200, initial);
     eink_.setRotation(EINK_ROTATION);
     u8g2_.begin(eink_);
     u8g2_.setFontMode(1);
     u8g2_.setFontDirection(0);
     u8g2_.setForegroundColor(GxEPD_BLACK);
     u8g2_.setBackgroundColor(GxEPD_WHITE);
-    // 10x20px glyphs with umlauts: 16 chars * 10px = 160px, fits 200px wide.
+    // 10x20px glyphs with umlauts: 20 chars * 10px = 200px wide.
     u8g2_.setFont(u8g2_font_10x20_tf);
-    showLines("Öffi Display", "v" FIRMWARE_VERSION);
+    ensureRenderedInit();
+    if (initial) {
+        showLines("Öffi Display", "v" FIRMWARE_VERSION);
+    }
 }
 
-void Display::renderLines(bool partial, const char* l0, const char* l1, const char* l2,
-                          const char* l3) {
+void Display::renderLines(bool partial, const char* l0, const char* l1,
+                          const char* l2, const char* l3) {
+    if (rendered.pendingFull) {
+        rendered.pendingFull = 0;
+        partial = false;
+    }
     if (partial) {
         eink_.setPartialWindow(0, 0, eink_.width(), eink_.height());
     } else {
@@ -38,7 +178,6 @@ void Display::renderLines(bool partial, const char* l0, const char* l1, const ch
     eink_.firstPage();
     do {
         eink_.fillScreen(GxEPD_WHITE);
-        eink_.drawFastHLine(TEXT_X, SLOT_DIVIDER_Y, eink_.width() - 2 * TEXT_X, GxEPD_BLACK);
         const char* lines[4] = {l0, l1, l2, l3};
         for (int i = 0; i < 4; i++) {
             if (lines[i] && lines[i][0] != '\0') {
@@ -47,12 +186,13 @@ void Display::renderLines(bool partial, const char* l0, const char* l1, const ch
             }
         }
     } while (eink_.nextPage());
+    // The departure slots no longer match the screen.
+    rendered.slotsValid = 0;
 }
 
-void Display::showLines(const char* l0, const char* l1, const char* l2, const char* l3) {
-    bool full = fullRefreshNext_;
-    fullRefreshNext_ = false;
-    renderLines(!full, l0, l1, l2, l3);
+void Display::showLines(const char* l0, const char* l1, const char* l2,
+                        const char* l3) {
+    renderLines(true, l0, l1, l2, l3);
 }
 
 void Display::showFrame(const oeffi::DisplayFrame& frame, bool /*starLeft*/) {
@@ -64,9 +204,73 @@ void Display::showFrame(const oeffi::DisplayFrame& frame, bool /*starLeft*/) {
     const char* l1 = frame.slots[0].visible ? frame.slots[0].bottomLine.c_str() : "";
     const char* l2 = frame.slots[1].visible ? frame.slots[1].topLine.c_str() : "";
     const char* l3 = frame.slots[1].visible ? frame.slots[1].bottomLine.c_str() : "";
-    bool full = fullRefreshNext_;
-    fullRefreshNext_ = false;
-    renderLines(!full, l0, l1, l2, l3);
+    renderLines(true, l0, l1, l2, l3);
+}
+
+void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count) {
+    ensureRenderedInit();
+    RenderedSlot next[EINK_SLOTS_PER_PAGE] = {};
+    for (size_t i = 0; i < EINK_SLOTS_PER_PAGE; i++) {
+        if (i >= count || !rows[i].valid) {
+            continue;
+        }
+        truncateInto(rows[i].line, LINE_CHARS, next[i].line, sizeof(next[i].line));
+        truncateInto(rows[i].destination, DEST_CHARS, next[i].dest,
+                     sizeof(next[i].dest));
+        if (rows[i].countdown <= 0) {
+            std::strcpy(next[i].minutes, "*");
+        } else {
+            std::snprintf(next[i].minutes, sizeof(next[i].minutes), "%d",
+                          rows[i].countdown);
+        }
+    }
+
+    bool lineDirty[EINK_SLOTS_PER_PAGE];
+    bool destDirty[EINK_SLOTS_PER_PAGE];
+    bool minutesDirty = !rendered.slotsValid;
+    int windows = 0;
+    for (int i = 0; i < EINK_SLOTS_PER_PAGE; i++) {
+        lineDirty[i] = !rendered.slotsValid ||
+                       std::strcmp(next[i].line, rendered.slots[i].line) != 0;
+        destDirty[i] = !rendered.slotsValid ||
+                       std::strcmp(next[i].dest, rendered.slots[i].dest) != 0;
+        if (std::strcmp(next[i].minutes, rendered.slots[i].minutes) != 0) {
+            minutesDirty = true;
+        }
+        windows += (lineDirty[i] ? 1 : 0) + (destDirty[i] ? 1 : 0);
+    }
+    if (minutesDirty) {
+        windows++;
+    }
+
+    Serial.printf("[disp] dirty: min=%d line=%d%d%d dest=%d%d%d windows=%d\n",
+                  minutesDirty ? 1 : 0, lineDirty[0] ? 1 : 0, lineDirty[1] ? 1 : 0,
+                  lineDirty[2] ? 1 : 0, destDirty[0] ? 1 : 0, destDirty[1] ? 1 : 0,
+                  destDirty[2] ? 1 : 0, windows);
+
+    if (rendered.pendingFull) {
+        rendered.pendingFull = 0;
+        refreshAll(eink_, u8g2_, next, true);
+    } else if (windows >= 4) {
+        // Nearly everything changed: one whole-area partial window beats
+        // many small ones (still the fast, flicker-free waveform).
+        refreshAll(eink_, u8g2_, next, false);
+    } else {
+        if (minutesDirty) {
+            refreshMinutesStrip(eink_, u8g2_, next);
+        }
+        for (int i = 0; i < EINK_SLOTS_PER_PAGE; i++) {
+            if (lineDirty[i]) {
+                refreshFieldRect(eink_, u8g2_, 0, i, next);
+            }
+            if (destDirty[i]) {
+                refreshFieldRect(eink_, u8g2_, 1, i, next);
+            }
+        }
+    }
+
+    std::memcpy(rendered.slots, next, sizeof(next));
+    rendered.slotsValid = 1;
 }
 
 void Display::showWifiSetup(int secondsLeft, bool keepOpen) {
@@ -90,7 +294,8 @@ void Display::showOtaProgress(const char* targetVersion, int percent) {
 }
 
 void Display::requestFullRefresh() {
-    fullRefreshNext_ = true;
+    ensureRenderedInit();
+    rendered.pendingFull = 1;
 }
 
 void Display::hibernate() {

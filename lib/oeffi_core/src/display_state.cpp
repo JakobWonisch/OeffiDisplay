@@ -5,6 +5,39 @@
 
 namespace oeffi {
 
+namespace {
+
+// Distinct "line|trip" keys, sorted.
+std::vector<std::string> sortedLineKeys(const std::vector<Departure>& departures) {
+    std::set<std::string> lineKeySet;
+    for (const auto& d : departures) {
+        lineKeySet.insert(d.line + "|" + d.trip);
+    }
+    return std::vector<std::string>(lineKeySet.begin(), lineKeySet.end());
+}
+
+// Departures of one "line|trip" key sorted by countdown.
+std::vector<const Departure*> matchingDepartures(
+    const std::vector<Departure>& departures, const std::string& key) {
+    auto sep = key.find('|');
+    std::string line = key.substr(0, sep);
+    std::string trip = (sep != std::string::npos) ? key.substr(sep + 1) : "";
+
+    std::vector<const Departure*> matching;
+    for (const auto& d : departures) {
+        if (d.line == line && d.trip == trip) {
+            matching.push_back(&d);
+        }
+    }
+    std::sort(matching.begin(), matching.end(),
+              [](const Departure* a, const Departure* b) {
+                  return a->countdown < b->countdown;
+              });
+    return matching;
+}
+
+}  // namespace
+
 DisplayMode displayModeFromString(const std::string& s) {
     if (s == "one_line") {
         return DisplayMode::OneLine;
@@ -58,11 +91,7 @@ DisplayFrame DisplayState::update(
     }
 
     // Deduplicate and sort by "line|trip"
-    std::set<std::string> lineKeySet;
-    for (const auto& d : departures) {
-        lineKeySet.insert(d.line + "|" + d.trip);
-    }
-    std::vector<std::string> lineKeys(lineKeySet.begin(), lineKeySet.end());
+    std::vector<std::string> lineKeys = sortedLineKeys(departures);
 
     if (lineKeys.empty()) {
         page_ = 0;
@@ -70,25 +99,6 @@ DisplayFrame DisplayState::update(
         frame.noDepartures = true;
         return frame;
     }
-
-    // Collects the departures for a "line|trip" key sorted by countdown.
-    auto matchingDepartures = [&](const std::string& key) {
-        auto sep = key.find('|');
-        std::string line = key.substr(0, sep);
-        std::string trip = (sep != std::string::npos) ? key.substr(sep + 1) : "";
-
-        std::vector<const Departure*> matching;
-        for (const auto& d : departures) {
-            if (d.line == line && d.trip == trip) {
-                matching.push_back(&d);
-            }
-        }
-        std::sort(matching.begin(), matching.end(),
-                  [](const Departure* a, const Departure* b) {
-                      return a->countdown < b->countdown;
-                  });
-        return matching;
-    };
 
     if (mode_ == DisplayMode::OneLine) {
         // One line per page: advance the page on every update and show the
@@ -103,7 +113,7 @@ DisplayFrame DisplayState::update(
             }
         }
 
-        auto matching = matchingDepartures(lineKeys[page_]);
+        auto matching = matchingDepartures(departures, lineKeys[page_]);
         if (!matching.empty()) {
             frame.slots[0] = formatDeparture(*matching[0], displayChars_);
         }
@@ -132,7 +142,7 @@ DisplayFrame DisplayState::update(
     }
 
     auto fillSlot = [&](size_t slotIdx, const std::string& key) {
-        auto matching = matchingDepartures(key);
+        auto matching = matchingDepartures(departures, key);
         if (matching.empty()) {
             return;
         }
@@ -147,6 +157,40 @@ DisplayFrame DisplayState::update(
     }
 
     return frame;
+}
+
+size_t departureRows(const std::vector<Departure>& departures, size_t page,
+                     int departureIndex, DepartureRow* rows, size_t rowsPerPage) {
+    for (size_t r = 0; r < rowsPerPage; r++) {
+        rows[r] = DepartureRow{};
+    }
+
+    std::vector<std::string> lineKeys = sortedLineKeys(departures);
+    if (lineKeys.empty() || rowsPerPage == 0) {
+        return 0;
+    }
+    size_t numPages = (lineKeys.size() + rowsPerPage - 1) / rowsPerPage;
+    size_t p = page % numPages;
+
+    for (size_t r = 0; r < rowsPerPage; r++) {
+        size_t keyIndex = p * rowsPerPage + r;
+        if (keyIndex >= lineKeys.size()) {
+            break;
+        }
+        auto matching = matchingDepartures(departures, lineKeys[keyIndex]);
+        if (matching.empty()) {
+            continue;
+        }
+        size_t idx = departureIndex < 0
+                         ? 0
+                         : static_cast<size_t>(departureIndex) % matching.size();
+        const Departure* d = matching[idx];
+        rows[r].line = d->line;
+        rows[r].destination = d->direction;
+        rows[r].countdown = d->countdown;
+        rows[r].valid = true;
+    }
+    return numPages;
 }
 
 }  // namespace oeffi

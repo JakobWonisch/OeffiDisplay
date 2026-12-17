@@ -26,4 +26,13 @@ class DisplayState {
     int departureIndex_ = -1;
 };
 
+// Stateless paging for row displays (the e-ink keeps its page/index in RTC
+// memory across deep sleep, so it cannot use the stateful DisplayState):
+// fills `rows` with the line|trip groups of `page`, each row showing the
+// departureIndex-th upcoming departure of its group (wrapping modulo the
+// group's departure count). Returns the number of pages; 0 means there are
+// no departures at all.
+size_t departureRows(const std::vector<Departure>& departures, size_t page,
+                     int departureIndex, DepartureRow* rows, size_t rowsPerPage);
+
 }  // namespace oeffi

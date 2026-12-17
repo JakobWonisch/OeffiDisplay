@@ -16,13 +16,24 @@ class Display {
   public:
     Display();
 
-    void begin();
+    // `initial` distinguishes cold boot from deep-sleep wake; on the e-ink
+    // variant a non-initial begin() resumes the panel without clearing the
+    // retained image. Ignored on the OLED variant.
+    void begin(bool initial = true);
     void showLines(const char* l0, const char* l1 = "", const char* l2 = "", const char* l3 = "");
     // starLeft renders a departing-now marker as "* " instead of " *"
     // (animation phase; ignored on the e-ink variant).
     void showFrame(const oeffi::DisplayFrame& frame, bool starLeft = false);
     void showWifiSetup(int secondsLeft, bool keepOpen);
     void showOtaProgress(const char* targetVersion, int percent);
+
+#if defined(VARIANT_BATTERY)
+    // Renders up to EINK_SLOTS_PER_PAGE departure slots, each two text rows
+    // (line + minutes on top, destination below). Only the field rectangles
+    // whose content changed since the last render are partially refreshed;
+    // an unchanged screen is not touched.
+    void showDepartureRows(const oeffi::DepartureRow* rows, size_t count);
+#endif
 
     // Next render uses a full refresh instead of a partial one (e-ink
     // anti-ghosting maintenance). No-op on the OLED variant.
@@ -37,7 +48,6 @@ class Display {
 #elif defined(VARIANT_BATTERY)
     GxEPD2_BW<GxEPD2_154_D67, GxEPD2_154_D67::HEIGHT> eink_;
     U8G2_FOR_ADAFRUIT_GFX u8g2_;
-    bool fullRefreshNext_ = true;
 
     void renderLines(bool partial, const char* l0, const char* l1, const char* l2,
                      const char* l3);

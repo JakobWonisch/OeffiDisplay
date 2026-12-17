@@ -36,6 +36,15 @@ struct DisplayFrame {
     bool noDepartures = false;
 };
 
+// One departure rendered as three independent fields (the e-ink draws
+// line | destination | minutes in separate partial-refresh windows).
+struct DepartureRow {
+    std::string line;
+    std::string destination;
+    int countdown = 0;
+    bool valid = false;
+};
+
 enum class DisplayMode {
     TwoLines,  // two different lines per page (default)
     OneLine,   // one line per page, showing its next two departures

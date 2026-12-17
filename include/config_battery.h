@@ -12,13 +12,25 @@
 static constexpr uint8_t REED_SWITCH_PIN = 3;
 static constexpr int REED_CLOSED_LEVEL = 0;
 
-// Wake cadence
-static constexpr uint64_t WAKE_INTERVAL_US = 30ULL * 1000ULL * 1000ULL;  // 30 s
+// Wake cadence: short display ticks update the e-ink from the RTC-cached
+// departures without Wi-Fi; a slower fetch interval rides on top, paced by
+// wake count (independent of whether the uptime clock tracks deep sleep).
+static constexpr uint64_t WAKE_INTERVAL_US = 5ULL * 1000ULL * 1000ULL;    // 5 s
+static constexpr uint64_t FETCH_INTERVAL_US = 30ULL * 1000ULL * 1000ULL;  // 30 s
+static constexpr uint32_t FETCH_EVERY_N_WAKES =
+    static_cast<uint32_t>(FETCH_INTERVAL_US / WAKE_INTERVAL_US);
 
-// Daily OTA check: every Nth wake (30 s * 2880 = 24 h). On failure the device
-// just sleeps again; the next check happens one day later (N wakes on).
-static constexpr uint32_t OTA_CHECK_EVERY_N_WAKES = 2880;
+// Daily OTA check (24 h * 60 * 60 / 5 s). On failure the device just sleeps
+// again; the next check happens one day later (N wakes on).
+static constexpr uint32_t OTA_CHECK_EVERY_N_WAKES = 24U * 60U * 60U / 5U;
 static constexpr uint32_t NTP_SYNC_TIMEOUT_MS = 10000;
+
+// Departures are cached in RTC memory as absolute esp_timer deadlines so
+// countdowns keep ticking and pages cycle without Wi-Fi between fetches.
+static constexpr size_t CACHED_DEPARTURES_MAX = 16;
+// Departure slots per page; each slot is two text rows
+// (line + minutes on top, destination below).
+static constexpr size_t EINK_SLOTS_PER_PAGE = 3;
 
 // Wi-Fi connect budgets (dominant power draw). The first attempt uses the
 // RTC-cached BSSID/channel and falls back to a full scan.
@@ -37,10 +49,10 @@ static constexpr uint8_t EINK_CS_PIN = 20;
 static constexpr uint8_t EINK_DC_PIN = 21;
 static constexpr uint8_t EINK_RST_PIN = 7;
 static constexpr uint8_t EINK_BUSY_PIN = 6;
-static constexpr uint8_t EINK_ROTATION = 0;
+static constexpr uint8_t EINK_ROTATION = 1;
 
-// Periodic full refresh clears partial-refresh ghosting (30 s * 60 = 30 min).
-static constexpr uint32_t EINK_FULL_REFRESH_EVERY_N_WAKES = 60;
+// Periodic full refresh clears partial-refresh ghosting (30 min * 60 / 5 s).
+static constexpr uint32_t EINK_FULL_REFRESH_EVERY_N_WAKES = 30U * 60U / 5U;
 
 // Anti-theft ("stolen mode"): if the configured home Wi-Fi is unreachable for
 // STOLEN_AFTER_MISSES consecutive wakes, the device assumes it was taken. It

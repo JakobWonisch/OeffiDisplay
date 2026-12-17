@@ -16,7 +16,6 @@ namespace {
 
 Display display;
 AdminServer adminServer;
-oeffi::DisplayState displayState(DISPLAY_CHARACTERS, REALTIME_NUMBER_DEPARTURES);
 
 // Runs the AP + admin web server until the user hits /start, the initial
 // window elapses without a client, or the hard cap is reached.
@@ -76,24 +75,70 @@ void runDailyOtaCheck() {
     ota_updater::checkAndApply(display);  // reboots on success
 }
 
-void refreshDepartures() {
-    if (battery_power::isFullRefreshDue()) {
-        display.requestFullRefresh();
-    }
+// Fetches departures into the RTC cache. Returns false when the fetch
+// failed (previous cache is kept) or no stops are configured.
+bool fetchAndCache() {
     auto stops = persistence::loadStops();
     if (stops.empty()) {
-        display.showLines("Keine Station", "ausgewählt");
-        return;
+        return false;
     }
     std::vector<oeffi::Departure> departures;
     std::string error;
-    if (realtime_client::fetchDepartures(stops, departures, &error)) {
-        auto frame = displayState.update(departures, persistence::loadDisplayMode());
-        display.showFrame(frame);
-    } else {
-        std::string truncErr = oeffi::utf8Truncate(error, DISPLAY_CHARACTERS);
-        display.showLines("Loading failed", truncErr.c_str());
+    if (!realtime_client::fetchDepartures(stops, departures, &error)) {
+        Serial.printf("[fetch] failed: %s\n", error.c_str());
+        return false;
     }
+    battery_power::storeDepartures(departures);
+    Serial.printf("[fetch] cached %u departures\n",
+                  static_cast<unsigned>(departures.size()));
+    return true;
+}
+
+// Advances the RTC paging state and repaints the changed field windows from
+// the cached departures — no Wi-Fi involved.
+void renderDepartureRows(bool haveCreds, bool fetchFailed) {
+    if (persistence::loadStops().empty()) {
+        display.showLines("Keine Station", "ausgewählt");
+        return;
+    }
+
+    uint32_t page;
+    int32_t departureIndex;
+    battery_power::pagingState(page, departureIndex);
+    departureIndex++;
+    if (departureIndex >= static_cast<int32_t>(REALTIME_NUMBER_DEPARTURES)) {
+        departureIndex = 0;
+        page++;
+    }
+
+    auto departures = battery_power::loadDepartures();
+    oeffi::DepartureRow rows[EINK_SLOTS_PER_PAGE];
+    size_t numPages = oeffi::departureRows(departures, page, departureIndex, rows,
+                                           EINK_SLOTS_PER_PAGE);
+    if (numPages > 0 && page >= numPages) {
+        page = 0;
+        numPages = oeffi::departureRows(departures, page, departureIndex, rows,
+                                        EINK_SLOTS_PER_PAGE);
+    }
+
+    if (numPages == 0) {
+        battery_power::setPagingState(0, -1);
+        if (!haveCreds) {
+            display.showLines("WLAN nicht", "konfiguriert");
+        } else if (fetchFailed) {
+            display.showLines("WLAN Fehler", "kein Empfang");
+        } else {
+            display.showLines("Keine", "Abfahrten");
+        }
+        return;
+    }
+
+    battery_power::setPagingState(page, departureIndex);
+    if (battery_power::isFullRefreshDue()) {
+        display.requestFullRefresh();
+        battery_power::noteFullRefresh();
+    }
+    display.showDepartureRows(rows, EINK_SLOTS_PER_PAGE);
 }
 
 }  // namespace
@@ -104,10 +149,15 @@ void setup() {
     Serial.printf("\n[main] OeffiDisplay battery v%s waking...\n", FIRMWARE_VERSION);
 
     battery_power::begin();
-    display.begin();
 
     esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
     Serial.printf("[main] Wakeup cause: %d\n", static_cast<int>(cause));
+
+    // Deep-sleep wakes resume the panel without clearing; only a cold boot
+    // shows the version splash.
+    bool coldBoot =
+        cause != ESP_SLEEP_WAKEUP_TIMER && cause != ESP_SLEEP_WAKEUP_GPIO;
+    display.begin(coldBoot);
 
     bool needsSetup =
         cause == ESP_SLEEP_WAKEUP_GPIO || battery_power::isReedClosed();
@@ -122,41 +172,42 @@ void setup() {
         haveCreds = persistence::loadWifiCredentials(wifiSsid, wifiPass);
     }
 
-    bool connected = haveCreds && battery_power::connectWifi(wifiSsid, wifiPass);
-
-    if (connected) {
-        theft::clearHomeMisses();
-    } else if (haveCreds) {
-        bool enteredStolenMode = theft::noteHomeMiss();
-        if (theft::isStolenMode()) {
-            if (enteredStolenMode) {
-                // E-ink keeps its image through deep sleep: flag the device as
-                // reported stolen to whoever is looking at it.
-                display.showLines("GERAET ALS", "GESTOHLEN", "GEMELDET");
+    bool fetchFailed = false;
+    if (theft::isStolenMode() || (haveCreds && battery_power::isFetchDue())) {
+        battery_power::noteFetchAttempt();
+        bool connected = battery_power::connectWifi(wifiSsid, wifiPass);
+        if (connected) {
+            theft::clearHomeMisses();
+            battery_power::markFirmwareValidOnce();
+            fetchFailed = !fetchAndCache();
+            if (battery_power::isOtaCheckDue()) {
+                battery_power::noteOtaCheck();
+                runDailyOtaCheck();
             }
-            connected = theft::runCycle(wifiSsid, wifiPass);
-            if (connected) {
-                theft::clearHomeMisses();
-            } else {
-                display.hibernate();
-                battery_power::sleepDeep(STOLEN_WAKE_INTERVAL_US);
+        } else {
+            bool enteredStolenMode = theft::noteHomeMiss();
+            if (theft::isStolenMode()) {
+                if (enteredStolenMode) {
+                    // E-ink keeps its image through deep sleep: flag the
+                    // device as reported stolen to whoever is looking at it.
+                    display.showLines("GERAET ALS", "GESTOHLEN", "GEMELDET");
+                }
+                connected = theft::runCycle(wifiSsid, wifiPass);
+                if (connected) {
+                    theft::clearHomeMisses();
+                    battery_power::markFirmwareValidOnce();
+                    fetchFailed = !fetchAndCache();
+                } else {
+                    display.hibernate();
+                    battery_power::sleepDeep(STOLEN_WAKE_INTERVAL_US);
+                }
             }
+            // A single home miss just keeps showing the cached departures;
+            // the fetch retries on the next interval.
         }
     }
 
-    if (!connected) {
-        display.showLines("WLAN Fehler", haveCreds ? "kein Empfang" : "nicht konfig.");
-        delay(500);  // Let the e-ink refresh finish before hibernating
-        display.hibernate();
-        battery_power::sleepUntilNextWake();
-    }
-
-    battery_power::markFirmwareValidOnce();
-    refreshDepartures();
-
-    if (battery_power::isOtaCheckDue()) {
-        runDailyOtaCheck();
-    }
+    renderDepartureRows(haveCreds, fetchFailed);
 
     display.hibernate();
     battery_power::sleepUntilNextWake();

@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include <esp_ota_ops.h>
 #include <esp_sleep.h>
+#include <esp_timer.h>
 #include <cstring>
 
 #include "config.h"
@@ -11,7 +12,7 @@
 namespace battery_power {
 namespace {
 
-constexpr uint32_t RTC_MAGIC = 0x0EFF1001;
+constexpr uint32_t RTC_MAGIC = 0x0EFF1003;
 RTC_DATA_ATTR RtcState rtc;
 
 void storeWifiParams() {
@@ -26,10 +27,32 @@ void storeWifiParams() {
 }  // namespace
 
 void begin() {
+    int64_t now = esp_timer_get_time();
     if (rtc.magic != RTC_MAGIC) {
         memset(&rtc, 0, sizeof(rtc));
         rtc.magic = RTC_MAGIC;
+        rtc.departureIndex = -1;  // first render starts at the next departure
+        rtc.wakesSinceFetch = FETCH_EVERY_N_WAKES;  // fetch on the first wake
+    } else {
+        // Tick the cached countdowns by the slept interval. esp_timer should
+        // include deep-sleep time; if it under-runs on this chip, clamp to
+        // the programmed interval so countdowns keep moving either way.
+        int64_t elapsedUs = now - rtc.lastWakeUs;
+        if (elapsedUs <= 0 ||
+            elapsedUs > static_cast<int64_t>(6 * WAKE_INTERVAL_US)) {
+            elapsedUs = static_cast<int64_t>(WAKE_INTERVAL_US);
+        } else if (elapsedUs < static_cast<int64_t>(WAKE_INTERVAL_US)) {
+            elapsedUs = static_cast<int64_t>(WAKE_INTERVAL_US);
+        }
+        for (size_t i = 0; i < rtc.departureCount; i++) {
+            rtc.departures[i].remainingUs -= elapsedUs;
+        }
+        Serial.printf("[wake] elapsed=%lldms wakesSinceFetch=%u\n",
+                      static_cast<long long>(elapsedUs / 1000),
+                      static_cast<unsigned>(rtc.wakesSinceFetch));
     }
+    rtc.lastWakeUs = now;
+    rtc.wakesSinceFetch++;
     rtc.bootCount++;
     pinMode(REED_SWITCH_PIN, INPUT_PULLUP);
 }
@@ -88,12 +111,77 @@ void markFirmwareValidOnce() {
     }
 }
 
+bool isFetchDue() {
+    return rtc.wakesSinceFetch >= FETCH_EVERY_N_WAKES;
+}
+
+void noteFetchAttempt() {
+    rtc.wakesSinceFetch = 0;
+}
+
+void storeDepartures(const std::vector<oeffi::Departure>& departures) {
+    size_t n = departures.size() < CACHED_DEPARTURES_MAX ? departures.size()
+                                                       : CACHED_DEPARTURES_MAX;
+    for (size_t i = 0; i < n; i++) {
+        auto& c = rtc.departures[i];
+        c.remainingUs = static_cast<int64_t>(departures[i].countdown) * 60LL * 1000000LL;
+        strncpy(c.line, departures[i].line.c_str(), sizeof(c.line) - 1);
+        c.line[sizeof(c.line) - 1] = '\0';
+        strncpy(c.direction, departures[i].direction.c_str(), sizeof(c.direction) - 1);
+        c.direction[sizeof(c.direction) - 1] = '\0';
+        strncpy(c.trip, departures[i].trip.c_str(), sizeof(c.trip) - 1);
+        c.trip[sizeof(c.trip) - 1] = '\0';
+    }
+    rtc.departureCount = n;
+    rtc.wakesSinceFetch = 0;
+}
+
+std::vector<oeffi::Departure> loadDepartures() {
+    std::vector<oeffi::Departure> out;
+    out.reserve(rtc.departureCount);
+    for (size_t i = 0; i < rtc.departureCount; i++) {
+        int64_t remaining = rtc.departures[i].remainingUs;
+        if (remaining <= 0) {
+            continue;  // departed: the row moves on to the one after next
+        }
+        oeffi::Departure d;
+        d.line = rtc.departures[i].line;
+        d.direction = rtc.departures[i].direction;
+        d.trip = rtc.departures[i].trip;
+        d.countdown = static_cast<int>((remaining + 59999999LL) / 60000000LL);
+        out.push_back(std::move(d));
+    }
+    return out;
+}
+
+bool hasDepartures() {
+    return rtc.departureCount > 0;
+}
+
+void pagingState(uint32_t& page, int32_t& departureIndex) {
+    page = rtc.page;
+    departureIndex = rtc.departureIndex;
+}
+
+void setPagingState(uint32_t page, int32_t departureIndex) {
+    rtc.page = page;
+    rtc.departureIndex = departureIndex;
+}
+
 bool isOtaCheckDue() {
-    return rtc.bootCount % OTA_CHECK_EVERY_N_WAKES == 0;
+    return rtc.bootCount - rtc.lastOtaBoot >= OTA_CHECK_EVERY_N_WAKES;
+}
+
+void noteOtaCheck() {
+    rtc.lastOtaBoot = rtc.bootCount;
 }
 
 bool isFullRefreshDue() {
-    return rtc.bootCount % EINK_FULL_REFRESH_EVERY_N_WAKES == 0;
+    return rtc.bootCount - rtc.lastFullRefreshBoot >= EINK_FULL_REFRESH_EVERY_N_WAKES;
+}
+
+void noteFullRefresh() {
+    rtc.lastFullRefreshBoot = rtc.bootCount;
 }
 
 uint32_t bootCount() {

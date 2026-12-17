@@ -6,7 +6,7 @@
 
 Display::Display() : u8g2_(DISPLAY_ROTATION, U8X8_PIN_NONE, I2C_SCL_PIN, I2C_SDA_PIN) {}
 
-void Display::begin() {
+void Display::begin(bool /*initial*/) {
     Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN, I2C_FREQ_HZ);
     u8g2_.begin();
     u8g2_.enableUTF8Print();

@@ -7,8 +7,9 @@ Guide for AI agents working on Öffi Display. See `readme.md` for the user-facin
 Wiener Linien departure display in two hardware variants built from one repo:
 
 - **wall** (`env:esp32dev`): ESP32 + SH1106 OLED, wall-powered, always on, admin AP at boot.
-- **battery** (`env:xiao-esp32c3`): Seeed XIAO ESP32-C3 + e-ink (stubbed), battery-powered, deep
-  sleep between wakes every 30 s, reed switch triggers setup mode.
+- **battery** (`env:xiao-esp32c3`): Seeed XIAO ESP32-C3 + 1.54" e-ink, battery-powered, deep
+  sleep between 5 s display ticks (no Wi-Fi — departures render from an RTC cache), Wi-Fi
+  fetch every 30 s, reed switch triggers setup mode.
 
 The firmware is C++ (Arduino framework) built with PlatformIO. `api-proxy/` is a legacy Flask
 service kept for reference — the firmware calls the Wiener Linien realtime API directly over
@@ -34,7 +35,8 @@ variants implement (`src/<variant>/display.cpp`).
 - `src/networking.cpp`, `src/realtime_client.cpp`, `src/persistence.cpp`, `src/ota_updater.cpp`:
   shared (Preferences/NVS keys `stops`, `wifi_ssid`/`wifi_pass`, `disp_mode`).
 - `lib/oeffi_core/`: platform-independent logic — `display_state.cpp` (paging: two-lines and
-  one-line modes), `wiener_linien_parser.cpp` (DIVA matching + departure extraction),
+  one-line modes for the stateful `DisplayState`, plus stateless `departureRows()` for the
+  RTC-driven e-ink paging), `wiener_linien_parser.cpp` (DIVA matching + departure extraction),
   `stop_parser.cpp` (stop query/JSON), `semver.cpp` (OTA version compare). Unit-tested on the
   host (`test/test_core`, `pio test -e native`).
 
@@ -48,14 +50,22 @@ monitor every `REALTIME_INTERVAL_MS`; OTA checks after `OTA_INITIAL_DELAY_MS` th
 
 ### Battery variant flow (`src/battery/main.cpp`)
 
-Single-pass wake cycle in `setup()` (no `loop()` work): bump RTC boot counter → if reed switch
-closed / GPIO wakeup cause / no Wi-Fi creds → setup portal (`SETUP_PORTAL_MAX_MS` hard cap) →
-fast Wi-Fi connect → fetch departures → render (stub) → maybe daily OTA → deep sleep.
+Single-pass wake cycle in `setup()` (no `loop()` work): bump RTC boot counter → resume the
+panel (`init(initial=false)` keeps the retained image; only cold boot shows the version
+splash) → if reed switch closed / GPIO wakeup cause / no Wi-Fi creds → setup portal
+(`SETUP_PORTAL_MAX_MS` hard cap) → if a fetch is due (`FETCH_INTERVAL_US`) connect Wi-Fi and
+refresh the RTC departure cache (stolen mode also rides on these fetch wakes) → advance the
+RTC paging state and repaint only the changed field windows → maybe daily OTA → deep sleep
+`WAKE_INTERVAL_US`.
 
 - `src/battery/power.cpp`: `RTC_DATA_ATTR` state survives deep sleep — cached Wi-Fi
   BSSID/channel for fast connect (skips the scan; falls back + re-caches on failure), wake
-  counter for the once-a-day OTA check (`OTA_CHECK_EVERY_N_WAKES`, failure just retries next
-  day), and the marked-valid firmware version for OTA rollback protection.
+  counter, `esp_timer` timestamps pacing the Wi-Fi fetch (`FETCH_INTERVAL_US`), the once-a-day
+  OTA check (`OTA_CHECK_INTERVAL_US`, failure just retries next day) and e-ink full-refresh
+  maintenance, the departure cache (absolute `esp_timer` deadlines — `loadDepartures` drops
+  elapsed ones so a row moves to the one after next), row-display paging indices, and the
+  marked-valid firmware version for OTA rollback protection. RTC layout changes need a
+  `RTC_MAGIC` bump.
 - Reed switch: GPIO3 (XIAO D1, RTC-capable — must stay on GPIO0-5) wired to GND; closed = LOW.
   Wake via `esp_deep_sleep_enable_gpio_wakeup(..., ESP_GPIO_WAKEUP_GPIO_LOW)` — the C3 has no
   ext0/ext1 on this core. Wake is only armed while the switch is open, otherwise it would fire
@@ -63,10 +73,13 @@ fast Wi-Fi connect → fetch departures → render (stub) → maybe daily OTA �
 - `src/battery/display.cpp`: `Display` wraps `GxEPD2_BW<GxEPD2_154_D67>` — Waveshare 1.54"
   200x200 b/w (SSD1681) on HW SPI (SCK=GPIO8, MOSI=GPIO10; CS=20, DC=21, RST=7, BUSY=6 — the
   UART0 pins are free because Serial runs over USB-CDC). Text via `U8G2_for_Adafruit_GFX`
-  (`u8g2_font_10x20_tf`, has umlauts; 16 chars * 10px fits 200px). Renders use partial refresh
-  (0.3 s, no flicker); `Display::requestFullRefresh()` forces the next render full — set for the
-  first frame after init and every `EINK_FULL_REFRESH_EVERY_N_WAKES`-th wake via
-  `battery_power::isFullRefreshDue()`. Call `display.hibernate()` before deep sleep.
+  (`u8g2_font_10x20_tf`, has umlauts; 10px wide). Three departure slots per page
+  (`EINK_SLOTS_PER_PAGE`), each two text rows: line + right-aligned minutes on top,
+  destination below. The last-rendered field strings live in an `RTC_DATA_ATTR` snapshot, so
+  `showDepartureRows` only repaints the field rectangles that changed — minute ticks share
+  one vertical strip window; ≥4 dirty windows collapse into one full-area partial refresh;
+  `requestFullRefresh()` arms the full anti-ghosting waveform for the next render. Call
+  `display.hibernate()` before deep sleep.
 - OTA needs NTP time for GitHub TLS cert validation; `runDailyOtaCheck` syncs `configTime` first
   (`NTP_SYNC_TIMEOUT_MS`).
 - `src/battery/theft.cpp`: stolen mode. If the configured Wi-Fi is unreachable for
