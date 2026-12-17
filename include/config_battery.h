@@ -20,13 +20,22 @@ static constexpr uint64_t FETCH_INTERVAL_US = 30ULL * 1000ULL * 1000ULL;  // 30 
 static constexpr uint32_t FETCH_EVERY_N_WAKES =
     static_cast<uint32_t>(FETCH_INTERVAL_US / WAKE_INTERVAL_US);
 
-// Daily OTA check (24 h * 60 * 60 / 5 s). On failure the device just sleeps
-// again; the next check happens one day later (N wakes on).
-static constexpr uint32_t OTA_CHECK_EVERY_N_WAKES = 24U * 60U * 60U / 5U;
-static constexpr uint32_t NTP_SYNC_TIMEOUT_MS = 10000;
+// With zero departures to cycle there is nothing to repaint, so wakes drop
+// to this slower interval until a fetch finds something again.
+static constexpr uint64_t IDLE_WAKE_INTERVAL_US = 60ULL * 1000ULL * 1000ULL;  // 60 s
 
-// Departures are cached in RTC memory as absolute esp_timer deadlines so
-// countdowns keep ticking and pages cycle without Wi-Fi between fetches.
+// Daily OTA check. Time-based like the full refresh: slept time accumulates
+// in RTC memory. On failure the device just sleeps again; the next check
+// happens one day later.
+static constexpr uint64_t OTA_CHECK_INTERVAL_US =
+    24ULL * 60ULL * 60ULL * 1000ULL * 1000ULL;  // 24 h
+static constexpr uint32_t NTP_SYNC_TIMEOUT_MS = 10000;
+// Shorter NTP budget on regular fetch wakes (quiet time needs a wall clock).
+static constexpr uint32_t TIME_SYNC_TIMEOUT_MS = 1500;
+
+// Departures are cached in RTC memory as remaining-time values decremented
+// by the slept interval on each wake, so countdowns keep ticking and pages
+// cycle without Wi-Fi between fetches.
 static constexpr size_t CACHED_DEPARTURES_MAX = 16;
 // Departure slots per page; each slot is two text rows
 // (line + minutes on top, destination below).
@@ -51,8 +60,10 @@ static constexpr uint8_t EINK_RST_PIN = 7;
 static constexpr uint8_t EINK_BUSY_PIN = 6;
 static constexpr uint8_t EINK_ROTATION = 1;
 
-// Periodic full refresh clears partial-refresh ghosting (30 min * 60 / 5 s).
-static constexpr uint32_t EINK_FULL_REFRESH_EVERY_N_WAKES = 30U * 60U / 5U;
+// Periodic full refresh clears partial-refresh ghosting. Time-based: the
+// slept interval accumulates in RTC memory, so quiet/idle wakes count too.
+static constexpr uint64_t EINK_FULL_REFRESH_INTERVAL_US =
+    10ULL * 60ULL * 1000ULL * 1000ULL;  // 10 min
 
 // Anti-theft ("stolen mode"): if the configured home Wi-Fi is unreachable for
 // STOLEN_AFTER_MISSES consecutive wakes, the device assumes it was taken. It

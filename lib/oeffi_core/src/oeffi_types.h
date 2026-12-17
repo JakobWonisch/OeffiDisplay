@@ -53,6 +53,19 @@ enum class DisplayMode {
 DisplayMode displayModeFromString(const std::string& s);
 std::string displayModeToString(DisplayMode mode);
 
+// Quiet time: a daily window during which the device only wakes/polls every
+// intervalMin minutes instead of its normal cadence. Defaults: 01:00-05:00.
+struct QuietTime {
+    int startMin = 60;    // minutes since midnight
+    int endMin = 300;     // minutes since midnight
+    int intervalMin = 15;
+};
+
+// True when minutesOfDay falls inside [startMin, endMin). Wrap-around windows
+// (start > end) span midnight. minutesOfDay < 0 (clock unsynced) and
+// startMin == endMin (quiet time disabled) both return false.
+bool isQuietTime(int minutesOfDay, int startMin, int endMin);
+
 // Stop query/JSON serialization & URL builder
 std::vector<StopConfig> parseStopsQuery(const std::string& query);
 std::string stopsToJson(const std::vector<StopConfig>& stops);

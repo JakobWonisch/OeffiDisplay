@@ -1,6 +1,7 @@
 #include <Arduino.h>
 
 #include "admin_server.h"
+#include "clock.h"
 #include "config.h"
 #include "display.h"
 #include "display_state.h"
@@ -29,6 +30,7 @@ uint32_t lastRealtimeMs = 0;
 uint32_t lastStarAnimMs = 0;
 uint32_t wifiConnectedAtMs = 0;
 uint32_t lastOtaCheckMs = 0;
+uint32_t activePollMs = REALTIME_INTERVAL_MS;  // quiet time stretches this
 bool initialOtaDone = false;
 bool firmwareMarkedValid = false;
 bool lastFrameValid = false;
@@ -58,7 +60,7 @@ void enterRunning() {
     wifiConnectedAtMs = millis();
     lastRealtimeMs = 0;  // Fetch immediately
     networking::startMdns();
-    configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
+    oeffi_clock::syncTime(0);  // async; quiet-time checks wait for a valid clock
 
     if (!firmwareMarkedValid) {
         ota_updater::markCurrentFirmwareValid();
@@ -159,8 +161,14 @@ void loop() {
                 break;
             }
 
-            if (lastRealtimeMs == 0 || now - lastRealtimeMs >= REALTIME_INTERVAL_MS) {
+            if (lastRealtimeMs == 0 || now - lastRealtimeMs >= activePollMs) {
                 lastRealtimeMs = now;
+                auto quiet = persistence::loadQuietTime();
+                activePollMs =
+                    oeffi::isQuietTime(oeffi_clock::minutesOfDay(), quiet.startMin,
+                                       quiet.endMin)
+                        ? static_cast<uint32_t>(quiet.intervalMin) * 60000UL
+                        : REALTIME_INTERVAL_MS;
                 auto stops = persistence::loadStops();
                 if (stops.empty()) {
                     lastFrameValid = false;

@@ -9,6 +9,24 @@
 
 AdminServer::AdminServer() : server_(WEBSERVER_PORT) {}
 
+namespace {
+
+// Parses "HH:MM" into minutes since midnight; returns fallback on malformed input.
+int parseHm(const String& hm, int fallback) {
+    int colon = hm.indexOf(':');
+    if (colon <= 0) {
+        return fallback;
+    }
+    int h = hm.substring(0, colon).toInt();
+    int m = hm.substring(colon + 1).toInt();
+    if (h < 0 || h > 23 || m < 0 || m > 59) {
+        return fallback;
+    }
+    return h * 60 + m;
+}
+
+}  // namespace
+
 void AdminServer::begin(OtaTriggerCallback onOtaCheck) {
     onOtaCheck_ = std::move(onOtaCheck);
 
@@ -16,6 +34,7 @@ void AdminServer::begin(OtaTriggerCallback onOtaCheck) {
     server_.on("/", HTTP_POST, [this]() { handleRoot(); });
     server_.on("/stops", HTTP_GET, [this]() { handleStops(); });
     server_.on("/start", HTTP_GET, [this]() { handleStart(); });
+    server_.on("/quiet", HTTP_GET, [this]() { handleQuiet(); });
     server_.on("/ota/status", HTTP_GET, [this]() { handleOtaStatus(); });
     server_.on("/ota/check", HTTP_POST, [this]() { handleOtaCheck(); });
     server_.onNotFound([this]() { handleRoot(); });
@@ -55,6 +74,27 @@ void AdminServer::handleRoot() {
                       oeffi::displayModeToString(displayMode).c_str());
     }
 
+    if (server_.hasArg("quietStart") || server_.hasArg("quietEnd") ||
+        server_.hasArg("quietInterval")) {
+        oeffi::QuietTime q = persistence::loadQuietTime();
+        if (server_.hasArg("quietStart")) {
+            q.startMin = parseHm(server_.arg("quietStart"), q.startMin);
+        }
+        if (server_.hasArg("quietEnd")) {
+            q.endMin = parseHm(server_.arg("quietEnd"), q.endMin);
+        }
+        if (server_.hasArg("quietInterval")) {
+            int v = server_.arg("quietInterval").toInt();
+            if (v >= 1 && v <= 240) {
+                q.intervalMin = v;
+            }
+        }
+        persistence::saveQuietTime(q);
+        Serial.printf("[http] Saved quiet time %02d:%02d-%02d:%02d every %d min\n",
+                      q.startMin / 60, q.startMin % 60, q.endMin / 60, q.endMin % 60,
+                      q.intervalMin);
+    }
+
     std::string stopsJson = persistence::loadStopsJson();
     std::string displayMode = oeffi::displayModeToString(persistence::loadDisplayMode());
     size_t totalLen = ASSET_ADMIN_HTML_PREFIX_LEN + stopsJson.size() +
@@ -89,6 +129,21 @@ void AdminServer::handleStart() {
                    reinterpret_cast<const char*>(ASSET_STARTUP_HTML_GZ),
                    ASSET_STARTUP_HTML_GZ_LEN);
     startRequested_ = true;
+}
+
+void AdminServer::handleQuiet() {
+    auto q = persistence::loadQuietTime();
+    char start[6];
+    char end[6];
+    snprintf(start, sizeof(start), "%02d:%02d", q.startMin / 60, q.startMin % 60);
+    snprintf(end, sizeof(end), "%02d:%02d", q.endMin / 60, q.endMin % 60);
+    JsonDocument doc;
+    doc["start"] = start;
+    doc["end"] = end;
+    doc["interval"] = q.intervalMin;
+    String out;
+    serializeJson(doc, out);
+    server_.send(200, "application/json; charset=utf-8", out);
 }
 
 void AdminServer::handleOtaStatus() {

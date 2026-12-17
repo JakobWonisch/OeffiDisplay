@@ -323,6 +323,27 @@ void test_departure_rows() {
     TEST_ASSERT_FALSE(rows[0].valid);
 }
 
+void test_quiet_time() {
+    // Default window 01:00-05:00 (60-300).
+    TEST_ASSERT_TRUE(isQuietTime(60, 60, 300));
+    TEST_ASSERT_TRUE(isQuietTime(180, 60, 300));
+    TEST_ASSERT_TRUE(isQuietTime(299, 60, 300));
+    TEST_ASSERT_FALSE(isQuietTime(300, 60, 300));  // end exclusive
+    TEST_ASSERT_FALSE(isQuietTime(59, 60, 300));
+    TEST_ASSERT_FALSE(isQuietTime(720, 60, 300));
+
+    // Wrap-around window 23:00-06:00 spans midnight.
+    TEST_ASSERT_TRUE(isQuietTime(1380, 1380, 360));
+    TEST_ASSERT_TRUE(isQuietTime(0, 1380, 360));
+    TEST_ASSERT_TRUE(isQuietTime(359, 1380, 360));
+    TEST_ASSERT_FALSE(isQuietTime(360, 1380, 360));
+    TEST_ASSERT_FALSE(isQuietTime(1200, 1380, 360));
+
+    // start == end disables quiet time entirely; unsynced clock (-1) too.
+    TEST_ASSERT_FALSE(isQuietTime(120, 120, 120));
+    TEST_ASSERT_FALSE(isQuietTime(-1, 60, 300));
+}
+
 void test_semver_comparison() {
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "1.0.1"));
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "v1.1.0"));
@@ -371,6 +392,7 @@ int main() {
     RUN_TEST(test_display_mode_strings);
     RUN_TEST(test_display_state_one_line_mode);
     RUN_TEST(test_departure_rows);
+    RUN_TEST(test_quiet_time);
     RUN_TEST(test_semver_comparison);
     RUN_TEST(test_github_release_filter);
     return UNITY_END();

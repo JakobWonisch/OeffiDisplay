@@ -22,6 +22,7 @@ class AdminServer {
     void handleRoot();
     void handleStops();
     void handleStart();
+    void handleQuiet();
     void handleOtaStatus();
     void handleOtaCheck();
 

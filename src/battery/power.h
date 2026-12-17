@@ -27,9 +27,11 @@ struct RtcState {
     uint8_t wifiParamsValid;
     char markedFwVersion[16];
     int64_t lastWakeUs;
+    int64_t lastSleepUs;    // last requested deep-sleep interval
+    int64_t estClockUs;     // local clock estimate: us since midnight, -1 = unset
+    int64_t fullRefreshElapsedUs;  // us accumulated since the last full refresh
+    int64_t otaElapsedUs;          // us accumulated since the last OTA check
     uint32_t wakesSinceFetch;
-    uint32_t lastOtaBoot;
-    uint32_t lastFullRefreshBoot;
     RtcDeparture departures[CACHED_DEPARTURES_MAX];
     uint8_t departureCount;
     uint32_t page;
@@ -62,20 +64,26 @@ void noteFetchAttempt();
 // loadDepartures() drops elapsed departures, recomputing whole minutes.
 void storeDepartures(const std::vector<oeffi::Departure>& departures);
 std::vector<oeffi::Departure> loadDepartures();
-bool hasDepartures();
+
+// Local wall-clock estimate carried through deep sleep. syncLocalClock()
+// seeds it after an NTP sync; begin() advances it by the slept interval each
+// wake so quiet time still works when POSIX time() loses track across deep
+// sleep. estMinutesOfDay() returns -1 until the first successful sync.
+void syncLocalClock(int minutesOfDay, int seconds);
+int estMinutesOfDay();
 
 // Row-display paging state surviving deep sleep (which page, and whether a
 // row shows the next or the one-after-next departure).
 void pagingState(uint32_t& page, int32_t& departureIndex);
 void setPagingState(uint32_t page, int32_t departureIndex);
 
-// True every OTA_CHECK_EVERY_N_WAKES-th wake. Call noteOtaCheck() when a
-// check runs.
+// True once OTA_CHECK_INTERVAL_US of slept time has accumulated since the
+// last check. Call noteOtaCheck() when a check runs.
 bool isOtaCheckDue();
 void noteOtaCheck();
 
-// True every EINK_FULL_REFRESH_EVERY_N_WAKES-th wake: time for a full e-ink
-// refresh to clear accumulated partial-refresh ghosting. Call
+// True once EINK_FULL_REFRESH_INTERVAL_US of slept time has accumulated
+// since the last full e-ink refresh (clears partial-refresh ghosting). Call
 // noteFullRefresh() when one was scheduled.
 bool isFullRefreshDue();
 void noteFullRefresh();
@@ -84,10 +92,8 @@ void noteFullRefresh();
 uint32_t bootCount();
 
 // Enters deep sleep: wakes after intervalUs or when the reed switch
-// closes. Never returns.
+// closes. Records the requested interval in RTC memory so begin() can tick
+// countdowns and the local-clock estimate by it. Never returns.
 [[noreturn]] void sleepDeep(uint64_t intervalUs);
-
-// Enters deep sleep for the regular WAKE_INTERVAL_US. Never returns.
-[[noreturn]] void sleepUntilNextWake();
 
 }  // namespace battery_power

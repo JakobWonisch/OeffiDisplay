@@ -2,6 +2,7 @@
 #include <esp_sleep.h>
 
 #include "admin_server.h"
+#include "clock.h"
 #include "config.h"
 #include "display.h"
 #include "display_state.h"
@@ -63,11 +64,7 @@ void runSetupPortal() {
 // Daily OTA check. TLS cert validation needs real time, so sync NTP first.
 // On failure we just return; the next check is due one day later.
 void runDailyOtaCheck() {
-    configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
-    uint32_t start = millis();
-    while (time(nullptr) < 1700000000 && millis() - start < NTP_SYNC_TIMEOUT_MS) {
-        delay(100);
-    }
+    oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
     if (time(nullptr) < 1700000000) {
         Serial.println("[ota] NTP sync failed; skipping check, retry tomorrow");
         return;
@@ -95,11 +92,12 @@ bool fetchAndCache() {
 }
 
 // Advances the RTC paging state and repaints the changed field windows from
-// the cached departures — no Wi-Fi involved.
-void renderDepartureRows(bool haveCreds, bool fetchFailed) {
+// the cached departures — no Wi-Fi involved. Returns true when at least one
+// departure row was shown.
+bool renderDepartureRows(bool haveCreds, bool fetchFailed) {
     if (persistence::loadStops().empty()) {
         display.showLines("Keine Station", "ausgewählt");
-        return;
+        return false;
     }
 
     uint32_t page;
@@ -130,7 +128,7 @@ void renderDepartureRows(bool haveCreds, bool fetchFailed) {
         } else {
             display.showLines("Keine", "Abfahrten");
         }
-        return;
+        return false;
     }
 
     battery_power::setPagingState(page, departureIndex);
@@ -139,6 +137,7 @@ void renderDepartureRows(bool haveCreds, bool fetchFailed) {
         battery_power::noteFullRefresh();
     }
     display.showDepartureRows(rows, EINK_SLOTS_PER_PAGE);
+    return true;
 }
 
 }  // namespace
@@ -172,13 +171,36 @@ void setup() {
         haveCreds = persistence::loadWifiCredentials(wifiSsid, wifiPass);
     }
 
+    // Quiet time: only wake+check every `quiet.intervalMin` minutes. The wall
+    // clock comes from SNTP; until it syncs, fall back to the RTC-carried
+    // local-time estimate (ticked by the slept interval on every wake).
+    auto quiet = persistence::loadQuietTime();
+    int minutesOfDay = oeffi_clock::minutesOfDay();
+    if (minutesOfDay < 0) {
+        minutesOfDay = battery_power::estMinutesOfDay();
+    }
+    bool quietActive =
+        oeffi::isQuietTime(minutesOfDay, quiet.startMin, quiet.endMin);
+
     bool fetchFailed = false;
-    if (theft::isStolenMode() || (haveCreds && battery_power::isFetchDue())) {
+    if (theft::isStolenMode() ||
+        (haveCreds && (quietActive || battery_power::isFetchDue()))) {
         battery_power::noteFetchAttempt();
         bool connected = battery_power::connectWifi(wifiSsid, wifiPass);
         if (connected) {
             theft::clearHomeMisses();
             battery_power::markFirmwareValidOnce();
+            // Every Wi-Fi wake is a cheap chance to keep the wall clock
+            // (quiet time) fed; the RTC estimate gets re-seeded on success.
+            oeffi_clock::syncTime(TIME_SYNC_TIMEOUT_MS);
+            int h, m, s;
+            if (oeffi_clock::localTimeNow(h, m, s)) {
+                battery_power::syncLocalClock(h * 60 + m, s);
+                // Re-evaluate with the now-valid wall clock so this wake's
+                // sleep length already honors the quiet window.
+                quietActive = oeffi::isQuietTime(h * 60 + m, quiet.startMin,
+                                                 quiet.endMin);
+            }
             fetchFailed = !fetchAndCache();
             if (battery_power::isOtaCheckDue()) {
                 battery_power::noteOtaCheck();
@@ -207,10 +229,16 @@ void setup() {
         }
     }
 
-    renderDepartureRows(haveCreds, fetchFailed);
+    bool hadDepartures = renderDepartureRows(haveCreds, fetchFailed);
 
+    uint64_t sleepUs;
+    if (quietActive) {
+        sleepUs = static_cast<uint64_t>(quiet.intervalMin) * 60ULL * 1000000ULL;
+    } else {
+        sleepUs = hadDepartures ? WAKE_INTERVAL_US : IDLE_WAKE_INTERVAL_US;
+    }
     display.hibernate();
-    battery_power::sleepUntilNextWake();
+    battery_power::sleepDeep(sleepUs);
 }
 
 void loop() {}

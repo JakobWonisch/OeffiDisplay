@@ -12,7 +12,8 @@
 namespace battery_power {
 namespace {
 
-constexpr uint32_t RTC_MAGIC = 0x0EFF1003;
+constexpr uint32_t RTC_MAGIC = 0x0EFF1006;
+constexpr int64_t DAY_US = 86400LL * 1000000LL;
 RTC_DATA_ATTR RtcState rtc;
 
 void storeWifiParams() {
@@ -33,19 +34,30 @@ void begin() {
         rtc.magic = RTC_MAGIC;
         rtc.departureIndex = -1;  // first render starts at the next departure
         rtc.wakesSinceFetch = FETCH_EVERY_N_WAKES;  // fetch on the first wake
+        rtc.estClockUs = -1;      // no local-clock estimate until first NTP sync
     } else {
-        // Tick the cached countdowns by the slept interval. esp_timer should
-        // include deep-sleep time; if it under-runs on this chip, clamp to
-        // the programmed interval so countdowns keep moving either way.
+        // Tick the cached countdowns and the local-clock estimate by the
+        // slept interval. The requested interval (recorded by sleepDeep) is
+        // the bound: if esp_timer under-runs through deep sleep, fall back
+        // to it; if it overshoots wildly, clamp so a glitch can't eat the
+        // whole cache.
+        int64_t expectedUs = rtc.lastSleepUs > 0
+                                 ? rtc.lastSleepUs
+                                 : static_cast<int64_t>(WAKE_INTERVAL_US);
         int64_t elapsedUs = now - rtc.lastWakeUs;
-        if (elapsedUs <= 0 ||
-            elapsedUs > static_cast<int64_t>(6 * WAKE_INTERVAL_US)) {
-            elapsedUs = static_cast<int64_t>(WAKE_INTERVAL_US);
-        } else if (elapsedUs < static_cast<int64_t>(WAKE_INTERVAL_US)) {
-            elapsedUs = static_cast<int64_t>(WAKE_INTERVAL_US);
+        if (elapsedUs < expectedUs || elapsedUs > 3 * expectedUs) {
+            elapsedUs = expectedUs;
         }
         for (size_t i = 0; i < rtc.departureCount; i++) {
             rtc.departures[i].remainingUs -= elapsedUs;
+        }
+        rtc.fullRefreshElapsedUs += elapsedUs;
+        rtc.otaElapsedUs += elapsedUs;
+        if (rtc.estClockUs >= 0) {
+            rtc.estClockUs += elapsedUs;
+            while (rtc.estClockUs >= DAY_US) {
+                rtc.estClockUs -= DAY_US;
+            }
         }
         Serial.printf("[wake] elapsed=%lldms wakesSinceFetch=%u\n",
                       static_cast<long long>(elapsedUs / 1000),
@@ -154,8 +166,16 @@ std::vector<oeffi::Departure> loadDepartures() {
     return out;
 }
 
-bool hasDepartures() {
-    return rtc.departureCount > 0;
+void syncLocalClock(int minutesOfDay, int seconds) {
+    rtc.estClockUs =
+        (static_cast<int64_t>(minutesOfDay) * 60LL + seconds) * 1000000LL;
+}
+
+int estMinutesOfDay() {
+    if (rtc.estClockUs < 0) {
+        return -1;
+    }
+    return static_cast<int>(rtc.estClockUs / 60000000LL);
 }
 
 void pagingState(uint32_t& page, int32_t& departureIndex) {
@@ -169,19 +189,20 @@ void setPagingState(uint32_t page, int32_t departureIndex) {
 }
 
 bool isOtaCheckDue() {
-    return rtc.bootCount - rtc.lastOtaBoot >= OTA_CHECK_EVERY_N_WAKES;
+    return rtc.otaElapsedUs >= static_cast<int64_t>(OTA_CHECK_INTERVAL_US);
 }
 
 void noteOtaCheck() {
-    rtc.lastOtaBoot = rtc.bootCount;
+    rtc.otaElapsedUs = 0;
 }
 
 bool isFullRefreshDue() {
-    return rtc.bootCount - rtc.lastFullRefreshBoot >= EINK_FULL_REFRESH_EVERY_N_WAKES;
+    return rtc.fullRefreshElapsedUs >=
+           static_cast<int64_t>(EINK_FULL_REFRESH_INTERVAL_US);
 }
 
 void noteFullRefresh() {
-    rtc.lastFullRefreshBoot = rtc.bootCount;
+    rtc.fullRefreshElapsedUs = 0;
 }
 
 uint32_t bootCount() {
@@ -189,6 +210,7 @@ uint32_t bootCount() {
 }
 
 [[noreturn]] void sleepDeep(uint64_t intervalUs) {
+    rtc.lastSleepUs = static_cast<int64_t>(intervalUs);
     esp_sleep_enable_timer_wakeup(intervalUs);
 
     if (!isReedClosed()) {
@@ -207,10 +229,6 @@ uint32_t bootCount() {
                   static_cast<unsigned long long>(intervalUs / 1000000ULL));
     Serial.flush();
     esp_deep_sleep_start();
-}
-
-[[noreturn]] void sleepUntilNextWake() {
-    sleepDeep(WAKE_INTERVAL_US);
 }
 
 }  // namespace battery_power

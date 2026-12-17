@@ -38,3 +38,13 @@ static constexpr size_t REALTIME_NUMBER_DEPARTURES = 2;
 static constexpr size_t DISPLAY_CHARACTERS = 16;
 
 static constexpr uint32_t HTTP_TIMEOUT_MS = 10000;
+
+// POSIX TZ rule for Europe/Vienna (CET + CEST auto-switch, last Sundays of
+// March/October). Used for quiet-time evaluation and OTA TLS cert checks.
+static constexpr const char* TZ_STRING = "CET-1CEST,M3.5.0,M10.5.0/3";
+
+// Quiet-time defaults (minutes since midnight / minutes between checks).
+// Persisted in NVS once saved from the admin page; these only seed a fresh device.
+static constexpr int QUIET_START_DEFAULT_MIN = 60;   // 01:00
+static constexpr int QUIET_END_DEFAULT_MIN = 300;    // 05:00
+static constexpr int QUIET_INTERVAL_DEFAULT_MIN = 15;

@@ -2,6 +2,8 @@
 
 #include <Preferences.h>
 
+#include "config.h"
+
 namespace persistence {
 
 namespace {
@@ -10,6 +12,9 @@ constexpr const char* KEY_STOPS = "stops";
 constexpr const char* KEY_WIFI_SSID = "wifi_ssid";
 constexpr const char* KEY_WIFI_PASS = "wifi_pass";
 constexpr const char* KEY_DISPLAY_MODE = "disp_mode";
+constexpr const char* KEY_QUIET_START = "qt_start";
+constexpr const char* KEY_QUIET_END = "qt_end";
+constexpr const char* KEY_QUIET_INTERVAL = "qt_int";
 }  // namespace
 
 std::string loadStopsJson() {
@@ -77,6 +82,30 @@ void saveDisplayMode(oeffi::DisplayMode mode) {
         return;
     }
     prefs.putString(KEY_DISPLAY_MODE, oeffi::displayModeToString(mode).c_str());
+    prefs.end();
+}
+
+oeffi::QuietTime loadQuietTime() {
+    oeffi::QuietTime q;
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, true)) {
+        return q;
+    }
+    q.startMin = prefs.getInt(KEY_QUIET_START, QUIET_START_DEFAULT_MIN);
+    q.endMin = prefs.getInt(KEY_QUIET_END, QUIET_END_DEFAULT_MIN);
+    q.intervalMin = prefs.getInt(KEY_QUIET_INTERVAL, QUIET_INTERVAL_DEFAULT_MIN);
+    prefs.end();
+    return q;
+}
+
+void saveQuietTime(const oeffi::QuietTime& quiet) {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, false)) {
+        return;
+    }
+    prefs.putInt(KEY_QUIET_START, quiet.startMin);
+    prefs.putInt(KEY_QUIET_END, quiet.endMin);
+    prefs.putInt(KEY_QUIET_INTERVAL, quiet.intervalMin);
     prefs.end();
 }
 

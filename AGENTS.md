@@ -30,14 +30,18 @@ variants implement (`src/<variant>/display.cpp`).
 
 - `src/admin_server.cpp`: open AP "Öffi Display" at 192.168.0.1, `WebServer` on port 80; also
   reachable at `http://oeffi.local` (mDNS) once on wifi. Routes: `/` (GET+POST, admin page;
-  applies `?stops=`, `?displayMode=`, `wifiName=`/`wifiPassword=` args), `/stops` (gzipped stop
-  catalogue JSON), `/start`, `/ota/status`, `/ota/check` (POST).
-- `src/networking.cpp`, `src/realtime_client.cpp`, `src/persistence.cpp`, `src/ota_updater.cpp`:
-  shared (Preferences/NVS keys `stops`, `wifi_ssid`/`wifi_pass`, `disp_mode`).
+  applies `?stops=`, `?displayMode=`, `?quietStart=`/`quietEnd=`/`quietInterval=`,
+  `wifiName=`/`wifiPassword=` args), `/stops` (gzipped stop catalogue JSON), `/start`,
+  `/quiet` (quiet-time JSON), `/ota/status`, `/ota/check` (POST).
+- `src/networking.cpp`, `src/realtime_client.cpp`, `src/persistence.cpp`, `src/ota_updater.cpp`,
+  `src/clock.cpp`: shared (Preferences/NVS keys `stops`, `wifi_ssid`/`wifi_pass`, `disp_mode`,
+  `qt_start`/`qt_end`/`qt_int`; `clock.cpp` wraps `configTzTime` with the `TZ_STRING` rule for
+  Europe/Vienna — quiet time and OTA TLS both need real local time).
 - `lib/oeffi_core/`: platform-independent logic — `display_state.cpp` (paging: two-lines and
   one-line modes for the stateful `DisplayState`, plus stateless `departureRows()` for the
   RTC-driven e-ink paging), `wiener_linien_parser.cpp` (DIVA matching + departure extraction),
-  `stop_parser.cpp` (stop query/JSON), `semver.cpp` (OTA version compare). Unit-tested on the
+  `stop_parser.cpp` (stop query/JSON), `semver.cpp` (OTA version compare),
+  `quiet_time.cpp` (wrap-around `isQuietTime` window check). Unit-tested on the
   host (`test/test_core`, `pio test -e native`).
 
 ### Wall variant flow (`src/wall/main.cpp`)
@@ -45,7 +49,8 @@ variants implement (`src/<variant>/display.cpp`).
 `setup()` / `loop()` state machine: `AP_SETUP` -> `WIFI_CONNECTING` -> `RUNNING`. AP closes
 after `AP_UPTIME_AFTER_BOOT_MS` unless a client connected. OLED is
 `U8G2_SH1106_128X64_NONAME_F_HW_I2C` (SDA 21 / SCL 22, `DISPLAY_ROTATION`). Polls the WL
-monitor every `REALTIME_INTERVAL_MS`; OTA checks after `OTA_INITIAL_DELAY_MS` then every
+monitor every `REALTIME_INTERVAL_MS` — stretched to `quiet.intervalMin` minutes inside the
+configured quiet window. OTA checks after `OTA_INITIAL_DELAY_MS` then every
 `OTA_CHECK_INTERVAL_MS`.
 
 ### Battery variant flow (`src/battery/main.cpp`)
@@ -53,19 +58,29 @@ monitor every `REALTIME_INTERVAL_MS`; OTA checks after `OTA_INITIAL_DELAY_MS` th
 Single-pass wake cycle in `setup()` (no `loop()` work): bump RTC boot counter → resume the
 panel (`init(initial=false)` keeps the retained image; only cold boot shows the version
 splash) → if reed switch closed / GPIO wakeup cause / no Wi-Fi creds → setup portal
-(`SETUP_PORTAL_MAX_MS` hard cap) → if a fetch is due (`FETCH_INTERVAL_US`) connect Wi-Fi and
-refresh the RTC departure cache (stolen mode also rides on these fetch wakes) → advance the
-RTC paging state and repaint only the changed field windows → maybe daily OTA → deep sleep
-`WAKE_INTERVAL_US`.
+(`SETUP_PORTAL_MAX_MS` hard cap) → evaluate quiet time → if a fetch is due
+(every `FETCH_EVERY_N_WAKES` wakes, or every wake during quiet time) connect Wi-Fi, resync the
+clock and refresh the RTC departure cache (stolen mode also rides on these fetch wakes) →
+advance the RTC paging state and repaint only the changed field windows → maybe daily OTA →
+deep sleep. Sleep length: `quiet.intervalMin` minutes during quiet time, else
+`IDLE_WAKE_INTERVAL_US` (60 s) when nothing is displayed, else `WAKE_INTERVAL_US` (5 s).
+
+Quiet time (shared, NVS `qt_start`/`qt_end`/`qt_int`, admin-configurable): a daily window —
+default 01:00-05:00 — during which both variants only check for departures every
+`intervalMin` minutes (default 15). Evaluated via `oeffi::isQuietTime`; the battery variant
+falls back to an RTC-carried local-time estimate (`estClockUs`, ticked by the slept interval,
+seeded by `syncLocalClock` after each NTP sync) when POSIX `time()` is unsynced after a wake.
 
 - `src/battery/power.cpp`: `RTC_DATA_ATTR` state survives deep sleep — cached Wi-Fi
   BSSID/channel for fast connect (skips the scan; falls back + re-caches on failure), wake
-  counter, `esp_timer` timestamps pacing the Wi-Fi fetch (`FETCH_INTERVAL_US`), the once-a-day
-  OTA check (`OTA_CHECK_INTERVAL_US`, failure just retries next day) and e-ink full-refresh
-  maintenance, the departure cache (absolute `esp_timer` deadlines — `loadDepartures` drops
-  elapsed ones so a row moves to the one after next), row-display paging indices, and the
-  marked-valid firmware version for OTA rollback protection. RTC layout changes need a
-  `RTC_MAGIC` bump.
+  counters pacing the Wi-Fi fetch (`FETCH_EVERY_N_WAKES`), the once-a-day OTA check
+  (`OTA_CHECK_EVERY_N_WAKES`, failure just retries next day) and e-ink full-refresh
+  maintenance, the departure cache (remaining-µs countdowns decremented each wake by the
+  slept interval — bounded by `lastSleepUs`, the interval `sleepDeep` last requested — so
+  they work whether or not `esp_timer` tracks deep sleep; `loadDepartures` drops elapsed
+  ones so a row moves to the one after next), the `estClockUs` local-clock estimate,
+  row-display paging indices, and the marked-valid firmware version for OTA rollback
+  protection. RTC layout changes need a `RTC_MAGIC` bump.
 - Reed switch: GPIO3 (XIAO D1, RTC-capable — must stay on GPIO0-5) wired to GND; closed = LOW.
   Wake via `esp_deep_sleep_enable_gpio_wakeup(..., ESP_GPIO_WAKEUP_GPIO_LOW)` — the C3 has no
   ext0/ext1 on this core. Wake is only armed while the switch is open, otherwise it would fire
@@ -80,8 +95,9 @@ RTC paging state and repaint only the changed field windows → maybe daily OTA 
   one vertical strip window; ≥4 dirty windows collapse into one full-area partial refresh;
   `requestFullRefresh()` arms the full anti-ghosting waveform for the next render. Call
   `display.hibernate()` before deep sleep.
-- OTA needs NTP time for GitHub TLS cert validation; `runDailyOtaCheck` syncs `configTime` first
-  (`NTP_SYNC_TIMEOUT_MS`).
+- OTA needs NTP time for GitHub TLS cert validation; `runDailyOtaCheck` calls
+  `oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS)` first. Regular fetch wakes also do a short
+  `syncTime(TIME_SYNC_TIMEOUT_MS)` to feed the quiet-time clock.
 - `src/battery/theft.cpp`: stolen mode. If the configured Wi-Fi is unreachable for
   `STOLEN_AFTER_MISSES` consecutive wakes, the device wakes every
   `STOLEN_WAKE_INTERVAL_US`, scans networks, reconnects if home Wi-Fi reappears, else POSTs

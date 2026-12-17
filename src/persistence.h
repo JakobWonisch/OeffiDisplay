@@ -18,4 +18,7 @@ void saveWifiCredentials(const String& ssid, const String& password);
 oeffi::DisplayMode loadDisplayMode();
 void saveDisplayMode(oeffi::DisplayMode mode);
 
+oeffi::QuietTime loadQuietTime();
+void saveQuietTime(const oeffi::QuietTime& quiet);
+
 }  // namespace persistence
