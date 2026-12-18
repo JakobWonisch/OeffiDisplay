@@ -276,25 +276,27 @@
             }
 
             for(const s of activeStations) {
-                window.stations.addStation(s.stopId);
                 const station = stationList.find(x => x.id == s.stopId);
+                if (!station) {
+                    continue;
+                }
+                window.stations.addStation(s.stopId);
 
                 for(const d of s.directions) {
                     if (d.rbl) {
-                        window.stations.addDirection(s.stopId, d.lineId, d.directionId, d.rbl);
-                    } else if (station) {
+                        const match = station.directions.find(
+                            sd => sd.lineId == d.lineId && sd.directionId == d.directionId && String(sd.rbl ?? "") == String(d.rbl)
+                        );
+                        if (match) {
+                            window.stations.addDirection(s.stopId, d.lineId, d.directionId, match.rbl);
+                        }
+                    } else {
                         const matches = station.directions.filter(
                             sd => sd.lineId == d.lineId && sd.directionId == d.directionId
                         );
-                        if (matches.length > 0) {
-                            for (const m of matches) {
-                                window.stations.addDirection(s.stopId, d.lineId, d.directionId, m.rbl);
-                            }
-                        } else {
-                            window.stations.addDirection(s.stopId, d.lineId, d.directionId, "");
+                        for (const m of matches) {
+                            window.stations.addDirection(s.stopId, d.lineId, d.directionId, m.rbl);
                         }
-                    } else {
-                        window.stations.addDirection(s.stopId, d.lineId, d.directionId, "");
                     }
                 }
             }
