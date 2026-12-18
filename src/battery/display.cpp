@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <driver/gpio.h>
 #include <esp_attr.h>
 
 namespace {
@@ -141,12 +142,23 @@ void refreshFieldRect(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2, int field,
     } while (eink.nextPage());
 }
 
+// Bus pins held through deep sleep (set by hibernate()). BUSY is the panel's
+// own output and stays un-held.
+constexpr int8_t HELD_PINS[] = {EINK_CS_PIN, EINK_DC_PIN, EINK_RST_PIN,
+                                EINK_SCK_PIN, EINK_MOSI_PIN};
+
 }  // namespace
 
 Display::Display()
     : eink_(GxEPD2_154_D67(EINK_CS_PIN, EINK_DC_PIN, EINK_RST_PIN, EINK_BUSY_PIN)) {}
 
 void Display::begin(bool initial) {
+    // Release any pad holds left over from deep-sleep pin retention before
+    // the driver reconfigures them.
+    gpio_deep_sleep_hold_dis();
+    for (int8_t p : HELD_PINS) {
+        gpio_hold_dis(static_cast<gpio_num_t>(p));
+    }
     // initial=false resumes after hibernate(): the panel's RAM and the image
     // on screen survived deep sleep, so nothing is cleared or redrawn.
     eink_.init(115200, initial);
@@ -168,6 +180,13 @@ void Display::renderLines(bool partial, const char* l0, const char* l1,
                           const char* l2, const char* l3) {
     if (rendered.pendingFull) {
         rendered.pendingFull = 0;
+        partial = false;
+    }
+    // First render after a deep-sleep wake: status screens can't be rebuilt
+    // for a previous-RAM re-sync, so force a full refresh — it re-syncs both
+    // RAM buffers as a side effect.
+    if (!previousSynced_) {
+        previousSynced_ = true;
         partial = false;
     }
     if (partial) {
@@ -248,6 +267,25 @@ void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count) {
                   lineDirty[2] ? 1 : 0, destDirty[0] ? 1 : 0, destDirty[1] ? 1 : 0,
                   destDirty[2] ? 1 : 0, windows);
 
+    // First render after a deep-sleep wake: the panel's "previous" RAM
+    // (0x26, used by the differential partial waveform) may not have
+    // survived deep sleep + reset, so re-sync it with the frame that is
+    // actually on screen — a plain RAM write, no waveform. When the screen
+    // shows a status message we can't rebuild it, so force a full refresh.
+    if (!previousSynced_) {
+        previousSynced_ = true;
+        if (rendered.slotsValid) {
+            eink_.setPartialWindow(0, 0, eink_.width(), eink_.height());
+            eink_.firstPage();
+            do {
+                eink_.fillScreen(GxEPD_WHITE);
+                drawAllFields(eink_, u8g2_, rendered.slots);
+            } while (eink_.nextPageToPrevious());
+        } else {
+            rendered.pendingFull = 1;
+        }
+    }
+
     if (rendered.pendingFull) {
         rendered.pendingFull = 0;
         refreshAll(eink_, u8g2_, next, true);
@@ -300,4 +338,15 @@ void Display::requestFullRefresh() {
 
 void Display::hibernate() {
     eink_.hibernate();
+    // The MCU releases its pads during deep sleep, leaving the panel's bus
+    // floating: a glitching RST can bounce the panel out of deep-sleep mode
+    // and floating CS/SCK/MOSI then get clocked in as garbage, corrupting
+    // the RAM the differential partial waveform depends on. Drive bus-idle
+    // levels (CS + RST high, DC/SCK/MOSI low) and hold them through sleep.
+    for (int8_t p : HELD_PINS) {
+        pinMode(p, OUTPUT);
+        digitalWrite(p, p == EINK_CS_PIN || p == EINK_RST_PIN ? HIGH : LOW);
+        gpio_hold_en(static_cast<gpio_num_t>(p));
+    }
+    gpio_deep_sleep_hold_en();
 }

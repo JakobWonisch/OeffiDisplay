@@ -74,6 +74,9 @@ bool isReedClosed() {
 }
 
 bool connectWifi(const String& ssid, const String& password) {
+    if (WiFi.status() == WL_CONNECTED) {
+        return true;  // already up (no-sleep test loop keeps the link alive)
+    }
     networking::stopHotspot();
     WiFi.mode(WIFI_STA);
     WiFi.persistent(false);
@@ -207,6 +210,10 @@ void noteFullRefresh() {
 
 uint32_t bootCount() {
     return rtc.bootCount;
+}
+
+void markSleepRequest(uint64_t intervalUs) {
+    rtc.lastSleepUs = static_cast<int64_t>(intervalUs);
 }
 
 [[noreturn]] void sleepDeep(uint64_t intervalUs) {

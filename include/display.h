@@ -48,6 +48,10 @@ class Display {
 #elif defined(VARIANT_BATTERY)
     GxEPD2_BW<GxEPD2_154_D67, GxEPD2_154_D67::HEIGHT> eink_;
     U8G2_FOR_ADAFRUIT_GFX u8g2_;
+    // False until the first render after (each) boot has re-synced the
+    // panel's "previous" RAM with the on-screen image; the differential
+    // partial waveform needs that RAM to match the real screen.
+    bool previousSynced_ = false;
 
     void renderLines(bool partial, const char* l0, const char* l1, const char* l2,
                      const char* l3);

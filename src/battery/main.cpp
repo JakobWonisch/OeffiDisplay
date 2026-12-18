@@ -142,27 +142,19 @@ bool renderDepartureRows(bool haveCreds, bool fetchFailed) {
 
 }  // namespace
 
-void setup() {
-    Serial.begin(115200);
-    delay(200);
-    Serial.printf("\n[main] OeffiDisplay battery v%s waking...\n", FIRMWARE_VERSION);
+// TEST BUILD: keep the MCU awake and loop the wake cycle on a timer instead
+// of deep-sleeping, to isolate whether deep sleep itself causes the e-ink
+// artifacts. The panel still hibernates + resumes each cycle.
+constexpr bool NO_SLEEP_TEST = false;
 
-    battery_power::begin();
-
-    esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
-    Serial.printf("[main] Wakeup cause: %d\n", static_cast<int>(cause));
-
-    // Deep-sleep wakes resume the panel without clearing; only a cold boot
-    // shows the version splash.
-    bool coldBoot =
-        cause != ESP_SLEEP_WAKEUP_TIMER && cause != ESP_SLEEP_WAKEUP_GPIO;
-    display.begin(coldBoot);
-
+// One wake cycle: setup portal if needed, quiet-time eval, conditional fetch,
+// departure render. Returns the requested sleep interval in µs.
+uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause,
+                      String& wifiSsid, String& wifiPass, bool& haveCreds) {
     bool needsSetup =
         cause == ESP_SLEEP_WAKEUP_GPIO || battery_power::isReedClosed();
 
-    String wifiSsid, wifiPass;
-    bool haveCreds = persistence::loadWifiCredentials(wifiSsid, wifiPass);
+    haveCreds = persistence::loadWifiCredentials(wifiSsid, wifiPass);
     if (needsSetup || !haveCreds) {
         if (!needsSetup) {
             display.showLines("Kein WLAN", "gespeichert");
@@ -231,13 +223,47 @@ void setup() {
 
     bool hadDepartures = renderDepartureRows(haveCreds, fetchFailed);
 
-    uint64_t sleepUs;
     if (quietActive) {
-        sleepUs = static_cast<uint64_t>(quiet.intervalMin) * 60ULL * 1000000ULL;
-    } else {
-        sleepUs = hadDepartures ? WAKE_INTERVAL_US : IDLE_WAKE_INTERVAL_US;
+        return static_cast<uint64_t>(quiet.intervalMin) * 60ULL * 1000000ULL;
     }
+    return hadDepartures ? WAKE_INTERVAL_US : IDLE_WAKE_INTERVAL_US;
+}
+
+void setup() {
+    Serial.begin(115200);
+    delay(200);
+    Serial.printf("\n[main] OeffiDisplay battery v%s waking...\n", FIRMWARE_VERSION);
+
+    battery_power::begin();
+
+    esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+    Serial.printf("[main] Wakeup cause: %d\n", static_cast<int>(cause));
+
+    // Deep-sleep wakes resume the panel without clearing; only a cold boot
+    // shows the version splash.
+    bool coldBoot =
+        cause != ESP_SLEEP_WAKEUP_TIMER && cause != ESP_SLEEP_WAKEUP_GPIO;
+    display.begin(coldBoot);
+
+    String wifiSsid, wifiPass;
+    bool haveCreds = false;
+    uint64_t sleepUs = runWakeCycle(cause, wifiSsid, wifiPass, haveCreds);
     display.hibernate();
+
+    if (NO_SLEEP_TEST) {
+        // Mimic deep sleep: delay for the requested interval, then run the
+        // same wake sequence (RTC tick, panel resume, wake cycle). The MCU
+        // and panel stay powered; only the timing is preserved.
+        while (true) {
+            battery_power::markSleepRequest(sleepUs);
+            delay(sleepUs / 1000);
+            battery_power::begin();
+            display.begin(false);
+            sleepUs =
+                runWakeCycle(ESP_SLEEP_WAKEUP_TIMER, wifiSsid, wifiPass, haveCreds);
+            display.hibernate();
+        }
+    }
     battery_power::sleepDeep(sleepUs);
 }
 

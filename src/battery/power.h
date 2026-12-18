@@ -91,6 +91,10 @@ void noteFullRefresh();
 // RTC wake counter (bumped in begin(), survives deep sleep).
 uint32_t bootCount();
 
+// Records the requested interval in rtc.lastSleepUs without sleeping —
+// used by the NO_SLEEP_TEST loop so begin() ticks countdowns correctly.
+void markSleepRequest(uint64_t intervalUs);
+
 // Enters deep sleep: wakes after intervalUs or when the reed switch
 // closes. Records the requested interval in RTC memory so begin() can tick
 // countdowns and the local-clock estimate by it. Never returns.
