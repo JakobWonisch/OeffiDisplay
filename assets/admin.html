@@ -261,7 +261,7 @@
             const optionsId = "station-picker"
             const optionsElement = document.getElementById(optionsId);
 
-            const response = await fetch("/stops");
+            const response = await fetch("/stops?v=2");
             stationList = await response.json();
 
             const sorted = stationList.sort((a, b) => a.name.localeCompare(b.name));
