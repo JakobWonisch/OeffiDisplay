@@ -9,6 +9,7 @@ namespace oeffi {
 struct DirectionFilter {
     std::string lineId;
     std::string directionId;
+    std::string rbl;  // optional platform stopId (RBL); empty = legacy DIVA match
 };
 
 struct StopConfig {

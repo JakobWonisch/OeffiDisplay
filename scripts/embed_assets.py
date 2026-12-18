@@ -32,16 +32,17 @@ def build_stops_json(csv_path: str) -> bytes:
                 continue
             directions = []
             idx = 2
-            while idx + 3 < len(row):
+            while idx + 4 < len(row):
                 directions.append(
                     {
                         "lineId": int(row[idx]),
                         "lineName": row[idx + 1],
                         "directionId": int(row[idx + 2]),
                         "directionName": row[idx + 3],
+                        "rbl": row[idx + 4],
                     }
                 )
-                idx += 4
+                idx += 5
             stops.append(
                 {
                     "name": row[1],

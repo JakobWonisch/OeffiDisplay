@@ -60,7 +60,8 @@ std::vector<Departure> extractDepartures(
         }
     }
 
-    // Pass 1: find DIVA ("locationStop.properties.name") for each requested stopId (rbl)
+    // Pass 1: find DIVA ("locationStop.properties.name") for legacy stops
+    // whose directions omit an explicit platform RBL.
     std::map<std::string, std::string> divaToStopId;
     for (JsonObjectConst m : monitors) {
         JsonObjectConst props = m["locationStop"]["properties"];
@@ -73,19 +74,21 @@ std::vector<Departure> extractDepartures(
         }
     }
 
-    // Pass 2: collect departures for all monitors sharing a matched DIVA
+    // Pass 2: collect departures matching either exact (rbl, lineId, richtungsId)
+    // or, for legacy filters without rbl, (diva, lineId, richtungsId).
     for (JsonObjectConst m : monitors) {
-        std::string diva = variantToString(m["locationStop"]["properties"]["name"]);
-        auto divaIt = divaToStopId.find(diva);
-        if (divaIt == divaToStopId.end()) {
-            continue;
-        }
+        JsonObjectConst props = m["locationStop"]["properties"];
+        std::string mRbl = variantToString(props["attributes"]["rbl"]);
+        std::string mDiva = variantToString(props["name"]);
 
-        auto stopIt = stopMap.find(divaIt->second);
-        if (stopIt == stopMap.end()) {
-            continue;
+        const StopConfig* legacyStop = nullptr;
+        auto divaIt = divaToStopId.find(mDiva);
+        if (divaIt != divaToStopId.end()) {
+            auto stopIt = stopMap.find(divaIt->second);
+            if (stopIt != stopMap.end()) {
+                legacyStop = stopIt->second;
+            }
         }
-        const auto& wantedDirs = stopIt->second->directions;
 
         JsonArrayConst lines = m["lines"].as<JsonArrayConst>();
         for (JsonObjectConst l : lines) {
@@ -93,9 +96,22 @@ std::vector<Departure> extractDepartures(
             std::string lDirId = variantToString(l["richtungsId"]);
 
             bool wanted = false;
-            for (const auto& d : wantedDirs) {
-                if (d.lineId == lId && d.directionId == lDirId) {
-                    wanted = true;
+            for (const auto& stop : configuredStops) {
+                for (const auto& d : stop.directions) {
+                    if (d.lineId != lId || d.directionId != lDirId) {
+                        continue;
+                    }
+                    if (!d.rbl.empty()) {
+                        if (d.rbl == mRbl) {
+                            wanted = true;
+                            break;
+                        }
+                    } else if (legacyStop == &stop) {
+                        wanted = true;
+                        break;
+                    }
+                }
+                if (wanted) {
                     break;
                 }
             }
