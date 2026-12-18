@@ -432,7 +432,19 @@
                             }
                         });
 
-                        labelElement.innerHTML = `${direction.lineName} - ${direction.directionName}`;
+                        const sameLabel = station.directions.filter(
+                            other => other.lineName === direction.lineName && other.directionName === direction.directionName
+                        );
+                        let label = `${direction.lineName} - ${direction.directionName}`;
+                        if (sameLabel.length > 1) {
+                            const distinctRbls = new Set(sameLabel.map(x => String(x.rbl ?? "")));
+                            if (distinctRbls.size > 1 && rbl) {
+                                label += ` (RBL ${rbl})`;
+                            } else {
+                                label += ` (Richtung ${direction.directionId})`;
+                            }
+                        }
+                        labelElement.textContent = label;
 
                         directionsElement.appendChild(tempLine);
                     }
