@@ -6,6 +6,7 @@ import csv
 # Stops are grouped by DIVA so each station appears once in the UI while every
 # (line, direction) keeps its exact platform RBL and reachable destination.
 
+stop_names = {}  # stopId (rbl) -> stopText (includes termini without a DIVA)
 stops = {}       # stopId (rbl) -> (stopText, diva)
 diva_stops = {}  # diva -> [stopId, ...]
 lines = {}       # lineId -> lineName
@@ -16,7 +17,10 @@ with open("wienerlinien-ogd-haltepunkte.csv", newline="", encoding="utf-8") as c
         if len(row) < 3:
             continue
         stop, diva, stop_text = row[0].strip(), row[1].strip(), row[2].strip()
-        if not diva or not stop or not stop_text or stop_text == "StopText":
+        if not stop or not stop_text or stop_text == "StopText":
+            continue
+        stop_names[stop] = stop_text
+        if not diva:
             continue
         stops[stop] = (stop_text, diva)
         diva_stops.setdefault(diva, []).append(stop)
@@ -47,8 +51,8 @@ for (line_id, pattern_id, direction), seqs in sorted(patterns.items()):
         continue
     seqs.sort()
     end_stop = seqs[-1][1]
-    if end_stop in stops:
-        main_terminus[(line_id, direction)] = stops[end_stop][0]
+    if end_stop in stop_names:
+        main_terminus[(line_id, direction)] = stop_names[end_stop]
 
 # Collect reachable termini per (rbl, lineId, direction), skipping the final
 # stop of each pattern where passengers only alight.
@@ -57,9 +61,9 @@ for (line_id, pattern_id, direction), seqs in patterns.items():
     seqs.sort()
     stop_ids = [s for _, s in seqs]
     end_stop = stop_ids[-1]
-    if end_stop not in stops:
+    if end_stop not in stop_names:
         continue
-    end_name = stops[end_stop][0]
+    end_name = stop_names[end_stop]
     for rbl in stop_ids[:-1]:
         if rbl in stops:
             by_rbl.setdefault(rbl, {}).setdefault((line_id, direction), Counter())[end_name] += 1
