@@ -29,30 +29,50 @@ void test_parse_stops_query() {
     TEST_ASSERT_EQUAL(2, decoded[0].directions.size());
     TEST_ASSERT_EQUAL_STRING("4411", decoded[1].stopId.c_str());
 
-    // Reject non-numeric / script-injection payloads
-    auto injected = parseStopsQuery("</script><script>alert(1)</script>+1-2,433+<img src=x>-1");
+    // Platform RBL suffix: lineId-directionId_rbl
+    auto withRbl = parseStopsQuery("1534+118-2_1560-152-2_1560");
+    TEST_ASSERT_EQUAL(1, withRbl.size());
+    TEST_ASSERT_EQUAL_STRING("1534", withRbl[0].stopId.c_str());
+    TEST_ASSERT_EQUAL(2, withRbl[0].directions.size());
+    TEST_ASSERT_EQUAL_STRING("118", withRbl[0].directions[0].lineId.c_str());
+    TEST_ASSERT_EQUAL_STRING("2", withRbl[0].directions[0].directionId.c_str());
+    TEST_ASSERT_EQUAL_STRING("1560", withRbl[0].directions[0].rbl.c_str());
+    TEST_ASSERT_EQUAL_STRING("152", withRbl[0].directions[1].lineId.c_str());
+    TEST_ASSERT_EQUAL_STRING("2", withRbl[0].directions[1].directionId.c_str());
+    TEST_ASSERT_EQUAL_STRING("1560", withRbl[0].directions[1].rbl.c_str());
+
+    // Reject non-numeric / script-injection payloads (including bad RBL)
+    auto injected = parseStopsQuery("</script><script>alert(1)</script>+1-2,433+<img src=x>-1-118-2_abc");
     TEST_ASSERT_EQUAL(1, injected.size());
     TEST_ASSERT_EQUAL_STRING("433", injected[0].stopId.c_str());
     TEST_ASSERT_EQUAL(0, injected[0].directions.size());
 }
 
 void test_stops_json_roundtrip() {
-    auto stops = parseStopsQuery("433+276-1,4411+301-2");
+    auto stops = parseStopsQuery("433+276-1,1534+118-2_1560");
     std::string json = stopsToJson(stops);
     auto restored = stopsFromJson(json);
     TEST_ASSERT_EQUAL(2, restored.size());
     TEST_ASSERT_EQUAL_STRING("433", restored[0].stopId.c_str());
     TEST_ASSERT_EQUAL_STRING("276", restored[0].directions[0].lineId.c_str());
-    TEST_ASSERT_EQUAL_STRING("4411", restored[1].stopId.c_str());
-    TEST_ASSERT_EQUAL_STRING("301", restored[1].directions[0].lineId.c_str());
+    TEST_ASSERT_EQUAL_STRING("", restored[0].directions[0].rbl.c_str());
+    TEST_ASSERT_EQUAL_STRING("1534", restored[1].stopId.c_str());
+    TEST_ASSERT_EQUAL_STRING("118", restored[1].directions[0].lineId.c_str());
+    TEST_ASSERT_EQUAL_STRING("1560", restored[1].directions[0].rbl.c_str());
 }
 
 void test_build_wiener_linien_url() {
-    auto stops = parseStopsQuery("4411+301-1,1534+201-2,4411+301-2");
-    std::string url = buildWienerLinienUrl(stops);
+    // Legacy config without RBL keeps stopId + aArea=1
+    auto legacy = parseStopsQuery("4411+301-1,1534+201-2,4411+301-2");
     TEST_ASSERT_EQUAL_STRING(
         "https://www.wienerlinien.at/ogd_realtime/monitor?stopId=4411&stopId=1534&aArea=1",
-        url.c_str());
+        buildWienerLinienUrl(legacy).c_str());
+
+    // Platform-specific RBL config queries only the exact platform(s) without aArea=1
+    auto rblOnly = parseStopsQuery("1534+118-2_1560-152-2_1560");
+    TEST_ASSERT_EQUAL_STRING(
+        "https://www.wienerlinien.at/ogd_realtime/monitor?stopId=1560",
+        buildWienerLinienUrl(rblOnly).c_str());
 }
 
 void test_wiener_linien_streaming_filter_parser() {
@@ -160,6 +180,64 @@ void test_wiener_linien_streaming_filter_parser() {
     TEST_ASSERT_EQUAL(5, deps[1].countdown);
     TEST_ASSERT_EQUAL_STRING("Hütteldorf", deps[2].direction.c_str());
     TEST_ASSERT_EQUAL(3, deps[2].countdown);
+}
+
+void test_wiener_linien_rbl_platform_filtering() {
+    // At Rustengasse (DIVA 60201132), line 18 richtungsId=2 runs on BOTH
+    // rbl=1560 (eastbound towards Burggasse/Westbahnhof) and rbl=1534
+    // (westbound depot pull-in towards Winckelmannstraße). Selecting rbl=1560
+    // must exclude the opposite-platform rbl=1534 departure.
+    const std::string sample = R"({
+        "data": {
+            "monitors": [
+                {
+                    "locationStop": {
+                        "properties": {"name": "60201132", "attributes": {"rbl": 1534}}
+                    },
+                    "lines": [
+                        {
+                            "name": "18", "towards": "Winckelmannstraße", "direction": "R",
+                            "lineId": 118, "richtungsId": "2",
+                            "departures": {"departure": [{"departureTime": {"countdown": 4}}]}
+                        },
+                        {
+                            "name": "9", "towards": "Winckelmannstraße", "direction": "H",
+                            "lineId": 109, "richtungsId": "1",
+                            "departures": {"departure": [{"departureTime": {"countdown": 6}}]}
+                        }
+                    ]
+                },
+                {
+                    "locationStop": {
+                        "properties": {"name": "60201132", "attributes": {"rbl": 1560}}
+                    },
+                    "lines": [
+                        {
+                            "name": "18", "towards": "Burggasse, Stadthalle U", "direction": "R",
+                            "lineId": 118, "richtungsId": "2",
+                            "departures": {"departure": [{"departureTime": {"countdown": 7}}]}
+                        },
+                        {
+                            "name": "60", "towards": "Westbahnhof S U", "direction": "R",
+                            "lineId": 160, "richtungsId": "2",
+                            "departures": {"departure": [{"departureTime": {"countdown": 2}}]}
+                        }
+                    ]
+                }
+            ]
+        }
+    })";
+
+    auto stops = parseStopsQuery("1534+118-2_1560-160-2_1560");
+    std::vector<Departure> deps;
+    TEST_ASSERT_TRUE(parseWienerLinienJson(sample, stops, deps, 2));
+    TEST_ASSERT_EQUAL(2, deps.size());
+    TEST_ASSERT_EQUAL_STRING("18", deps[0].line.c_str());
+    TEST_ASSERT_EQUAL_STRING("Burggasse, Stadthalle U", deps[0].direction.c_str());
+    TEST_ASSERT_EQUAL(7, deps[0].countdown);
+    TEST_ASSERT_EQUAL_STRING("60", deps[1].line.c_str());
+    TEST_ASSERT_EQUAL_STRING("Westbahnhof S U", deps[1].direction.c_str());
+    TEST_ASSERT_EQUAL(2, deps[1].countdown);
 }
 
 void test_wiener_linien_deep_nesting() {
@@ -344,6 +422,48 @@ void test_quiet_time() {
     TEST_ASSERT_FALSE(isQuietTime(-1, 60, 300));
 }
 
+void test_select_refresh_interval() {
+    // Empty departures -> coarse interval (60s)
+    TEST_ASSERT_EQUAL(60, selectRefreshIntervalSec({}, 60, 30, 2));
+
+    // All departures > 2 min -> coarse interval (60s)
+    std::vector<Departure> far = {
+        {"U4", "Heiligenstadt", "H", 3},
+        {"18", "Burggasse", "R", 7},
+    };
+    TEST_ASSERT_EQUAL(60, selectRefreshIntervalSec(far, 60, 30, 2));
+
+    // Any departure <= 2 min -> fine interval (30s or custom)
+    std::vector<Departure> atTwo = {
+        {"U4", "Heiligenstadt", "H", 5},
+        {"18", "Burggasse", "R", 2},
+    };
+    TEST_ASSERT_EQUAL(30, selectRefreshIntervalSec(atTwo, 60, 30, 2));
+    TEST_ASSERT_EQUAL(15, selectRefreshIntervalSec(atTwo, 60, 15, 2));
+
+    // Departing now (countdown 0) -> fine interval
+    std::vector<Departure> now = {
+        {"U4", "Heiligenstadt", "H", 0},
+    };
+    TEST_ASSERT_EQUAL(30, selectRefreshIntervalSec(now, 60, 30, 2));
+}
+
+void test_daily_ota_due() {
+    constexpr int THREE_AM = 3 * 60;
+    // Unsynced clock never triggers
+    TEST_ASSERT_FALSE(isDailyOtaDue(-1, THREE_AM, THREE_AM, -1));
+    TEST_ASSERT_FALSE(isDailyOtaDue(126001, -1, THREE_AM, -1));
+    // Before 03:00 does not trigger
+    TEST_ASSERT_FALSE(isDailyOtaDue(126001, THREE_AM - 1, THREE_AM, -1));
+    // At and after 03:00 triggers once for that day
+    TEST_ASSERT_TRUE(isDailyOtaDue(126001, THREE_AM, THREE_AM, -1));
+    TEST_ASSERT_TRUE(isDailyOtaDue(126001, THREE_AM + 15, THREE_AM, 126000));
+    TEST_ASSERT_FALSE(isDailyOtaDue(126001, THREE_AM + 15, THREE_AM, 126001));
+    // Next day before 03:00 waits; at 03:00 triggers again
+    TEST_ASSERT_FALSE(isDailyOtaDue(126002, THREE_AM - 1, THREE_AM, 126001));
+    TEST_ASSERT_TRUE(isDailyOtaDue(126002, THREE_AM, THREE_AM, 126001));
+}
+
 void test_semver_comparison() {
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "1.0.1"));
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "v1.1.0"));
@@ -386,6 +506,7 @@ int main() {
     RUN_TEST(test_stops_json_roundtrip);
     RUN_TEST(test_build_wiener_linien_url);
     RUN_TEST(test_wiener_linien_streaming_filter_parser);
+    RUN_TEST(test_wiener_linien_rbl_platform_filtering);
     RUN_TEST(test_wiener_linien_deep_nesting);
     RUN_TEST(test_display_state_formatting_and_utf8);
     RUN_TEST(test_display_state_pagination);
@@ -393,6 +514,8 @@ int main() {
     RUN_TEST(test_display_state_one_line_mode);
     RUN_TEST(test_departure_rows);
     RUN_TEST(test_quiet_time);
+    RUN_TEST(test_select_refresh_interval);
+    RUN_TEST(test_daily_ota_due);
     RUN_TEST(test_semver_comparison);
     RUN_TEST(test_github_release_filter);
     return UNITY_END();

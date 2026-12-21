@@ -38,6 +38,10 @@ static constexpr size_t REALTIME_NUMBER_DEPARTURES = 2;
 static constexpr size_t DISPLAY_CHARACTERS = 16;
 
 static constexpr uint32_t HTTP_TIMEOUT_MS = 10000;
+static constexpr uint32_t NTP_SYNC_TIMEOUT_MS = 10000;
+
+// Daily scheduled OTA check in local time (minutes since midnight: 03:00).
+static constexpr int OTA_DAILY_CHECK_MIN = 3 * 60;
 
 // POSIX TZ rule for Europe/Vienna (CET + CEST auto-switch, last Sundays of
 // March/October). Used for quiet-time evaluation and OTA TLS cert checks.
@@ -48,3 +52,11 @@ static constexpr const char* TZ_STRING = "CET-1CEST,M3.5.0,M10.5.0/3";
 static constexpr int QUIET_START_DEFAULT_MIN = 60;   // 01:00
 static constexpr int QUIET_END_DEFAULT_MIN = 300;    // 05:00
 static constexpr int QUIET_INTERVAL_DEFAULT_MIN = 15;
+
+// Adaptive battery refresh interval: 60 s while no upcoming departure is
+// within 2 min, otherwise the admin-configurable fine interval (default 30 s).
+static constexpr int COARSE_REFRESH_INTERVAL_SEC = 60;
+static constexpr int FINE_REFRESH_DEFAULT_SEC = 30;
+static constexpr int FINE_REFRESH_MIN_SEC = 5;
+static constexpr int FINE_REFRESH_MAX_SEC = 60;
+static constexpr int FINE_REFRESH_THRESHOLD_MIN = 2;

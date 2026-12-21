@@ -9,6 +9,7 @@ namespace oeffi {
 struct DirectionFilter {
     std::string lineId;
     std::string directionId;
+    std::string rbl;  // optional platform stopId (RBL); empty = legacy DIVA match
 };
 
 struct StopConfig {
@@ -65,6 +66,19 @@ struct QuietTime {
 // (start > end) span midnight. minutesOfDay < 0 (clock unsynced) and
 // startMin == endMin (quiet time disabled) both return false.
 bool isQuietTime(int minutesOfDay, int startMin, int endMin);
+
+// True once per local calendar day once minutesOfDay reaches targetMin
+// (e.g. 180 for 03:00) and we haven't checked on localDayKey yet.
+// Returns false when the clock is unsynced (localDayKey < 0 or minutesOfDay < 0).
+bool isDailyOtaDue(int localDayKey, int minutesOfDay, int targetMin,
+                   int lastCheckedDayKey);
+
+// Adaptive battery refresh interval: returns fineIntervalSec when any
+// upcoming departure has countdown <= thresholdMin, else coarseIntervalSec.
+int selectRefreshIntervalSec(const std::vector<Departure>& departures,
+                             int coarseIntervalSec,
+                             int fineIntervalSec,
+                             int thresholdMin = 2);
 
 // Stop query/JSON serialization & URL builder
 std::vector<StopConfig> parseStopsQuery(const std::string& query);

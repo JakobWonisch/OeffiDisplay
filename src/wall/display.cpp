@@ -58,7 +58,9 @@ void Display::showWifiSetup(int secondsLeft, bool keepOpen) {
     } else {
         std::snprintf(header, sizeof(header), "WIFI(%ds):", secondsLeft);
     }
-    showLines(header, AP_SSID, "IP:", AP_IP_STR);
+    char ipLine[24];
+    std::snprintf(ipLine, sizeof(ipLine), "IP: %s", AP_IP_STR);
+    showLines(header, AP_SSID, ipLine, "v" FIRMWARE_VERSION);
 }
 
 void Display::showOtaProgress(const char* targetVersion, int percent) {

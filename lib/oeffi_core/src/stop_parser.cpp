@@ -66,8 +66,20 @@ std::vector<StopConfig> parseStopsQuery(const std::string& query) {
         if (!dirPart.empty()) {
             auto dashParts = split(dirPart, '-');
             for (size_t i = 0; i + 1 < dashParts.size(); i += 2) {
-                if (isAllDigits(dashParts[i]) && isAllDigits(dashParts[i + 1])) {
-                    stop.directions.push_back({dashParts[i], dashParts[i + 1]});
+                const std::string& lineId = dashParts[i];
+                const std::string& dirSpec = dashParts[i + 1];
+                std::string dirId = dirSpec;
+                std::string rbl;
+                auto rblSep = dirSpec.find('_');
+                if (rblSep != std::string::npos) {
+                    dirId = dirSpec.substr(0, rblSep);
+                    rbl = dirSpec.substr(rblSep + 1);
+                    if (!isAllDigits(rbl)) {
+                        continue;
+                    }
+                }
+                if (isAllDigits(lineId) && isAllDigits(dirId)) {
+                    stop.directions.push_back({lineId, dirId, std::move(rbl)});
                 }
             }
         }
@@ -88,6 +100,9 @@ std::string stopsToJson(const std::vector<StopConfig>& stops) {
             JsonObject dObj = dirs.add<JsonObject>();
             dObj["lineId"] = d.lineId;
             dObj["directionId"] = d.directionId;
+            if (!d.rbl.empty()) {
+                dObj["rbl"] = d.rbl;
+            }
         }
     }
     std::string out;
@@ -124,8 +139,13 @@ std::vector<StopConfig> stopsFromJson(const std::string& json) {
             for (JsonObjectConst dObj : dirs) {
                 std::string lineId = dObj["lineId"] | "";
                 std::string dirId = dObj["directionId"] | "";
+                std::string rbl = dObj["rbl"] | "";
+                if (!rbl.empty() && !isAllDigits(rbl)) {
+                    rbl.clear();
+                }
                 if (isAllDigits(lineId) && isAllDigits(dirId)) {
-                    s.directions.push_back({std::move(lineId), std::move(dirId)});
+                    s.directions.push_back(
+                        {std::move(lineId), std::move(dirId), std::move(rbl)});
                 }
             }
         }
@@ -138,20 +158,39 @@ std::string buildWienerLinienUrl(const std::vector<StopConfig>& stops) {
     std::string url = "https://www.wienerlinien.at/ogd_realtime/monitor?";
     std::set<std::string> seen;
     bool first = true;
-    for (const auto& s : stops) {
-        if (s.stopId.empty() || !seen.insert(s.stopId).second) {
-            continue;
+    bool needArea = false;
+
+    auto appendStopId = [&](const std::string& id) {
+        if (id.empty() || !seen.insert(id).second) {
+            return;
         }
         if (!first) {
             url += "&";
         }
-        url += "stopId=" + s.stopId;
+        url += "stopId=" + id;
         first = false;
+    };
+
+    for (const auto& s : stops) {
+        bool hasLegacyDir = s.directions.empty();
+        for (const auto& d : s.directions) {
+            if (!d.rbl.empty()) {
+                appendStopId(d.rbl);
+            } else {
+                hasLegacyDir = true;
+            }
+        }
+        if (hasLegacyDir) {
+            appendStopId(s.stopId);
+            needArea = true;
+        }
     }
-    if (!first) {
-        url += "&";
+    if (needArea) {
+        if (!first) {
+            url += "&";
+        }
+        url += "aArea=1";
     }
-    url += "aArea=1";
     return url;
 }
 

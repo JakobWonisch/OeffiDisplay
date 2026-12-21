@@ -258,10 +258,25 @@
                 document.getElementById("quietInterval").value = quiet.interval;
             } catch (_) {}
 
+            try {
+                const refreshResponse = await fetch("/refresh");
+                const refresh = await refreshResponse.json();
+                document.getElementById("fineRefreshInterval").value = refresh.fineInterval;
+            } catch (_) {}
+
+            try {
+                const authResponse = await fetch("/auth");
+                const auth = await authResponse.json();
+                document.getElementById("adminAuthEnabled").checked = Boolean(auth.enabled);
+                document.getElementById("adminPassword").placeholder = auth.hasPassword
+                    ? "Leer lassen um aktuelles zu behalten"
+                    : "Neues Passwort eingeben";
+            } catch (_) {}
+
             const optionsId = "station-picker"
             const optionsElement = document.getElementById(optionsId);
 
-            const response = await fetch("/stops");
+            const response = await fetch("/stops?v=2");
             stationList = await response.json();
 
             const sorted = stationList.sort((a, b) => a.name.localeCompare(b.name));
@@ -276,10 +291,28 @@
             }
 
             for(const s of activeStations) {
+                const station = stationList.find(x => x.id == s.stopId);
+                if (!station) {
+                    continue;
+                }
                 window.stations.addStation(s.stopId);
 
                 for(const d of s.directions) {
-                    window.stations.addDirection(s.stopId, d.lineId, d.directionId);
+                    if (d.rbl) {
+                        const match = station.directions.find(
+                            sd => sd.lineId == d.lineId && sd.directionId == d.directionId && String(sd.rbl ?? "") == String(d.rbl)
+                        );
+                        if (match) {
+                            window.stations.addDirection(s.stopId, d.lineId, d.directionId, match.rbl);
+                        }
+                    } else {
+                        const matches = station.directions.filter(
+                            sd => sd.lineId == d.lineId && sd.directionId == d.directionId
+                        );
+                        for (const m of matches) {
+                            window.stations.addDirection(s.stopId, d.lineId, d.directionId, m.rbl);
+                        }
+                    }
                 }
             }
 
@@ -329,31 +362,39 @@
 
             removeStation(station) {
                 this.stations = this.stations.filter(x => x.id != station.id);
+                delete this.directions[station.id];
             }
 
-            addDirection(stopId, lineId, directionId) {
+            addDirection(stopId, lineId, directionId, rbl = "") {
                 let ds = this.directions[stopId];
 
                 if(ds == null) {
                     ds = [];
                 }
 
-                ds.push({
-                    line: lineId,
-                    direction: directionId,
-                });
+                const normRbl = rbl ? String(rbl) : "";
+                if (!ds.some(d => d.line == lineId && d.direction == directionId && (d.rbl ?? "") == normRbl)) {
+                    ds.push({
+                        line: lineId,
+                        direction: directionId,
+                        rbl: normRbl,
+                    });
+                }
 
                 this.directions[stopId] = ds;
             }
 
-            removeDirection(stopId, lineId, directionId) {
+            removeDirection(stopId, lineId, directionId, rbl = "") {
                 let ds = this.directions[stopId];
 
                 if(ds == null) {
                     return;
                 }
 
-                this.directions[stopId] = ds.filter(d => d.line != lineId && d.direction != directionId);
+                const normRbl = rbl ? String(rbl) : "";
+                this.directions[stopId] = ds.filter(
+                    d => !(d.line == lineId && d.direction == directionId && (d.rbl ?? "") == normRbl)
+                );
             }
 
             rerender() {
@@ -392,20 +433,35 @@
                         const labelSelector = ".direction";
                         const labelElement = tempLine.querySelector(labelSelector);
 
-                        checkboxElement.checked = (this.directions[station.id] ?? []).some(x => x.line == direction.lineId && x.direction == direction.directionId);
+                        const rbl = direction.rbl ? String(direction.rbl) : "";
+                        checkboxElement.checked = (this.directions[station.id] ?? []).some(
+                            x => x.line == direction.lineId && x.direction == direction.directionId && (x.rbl ?? "") == rbl
+                        );
                         checkboxElement.addEventListener("change", (e) => {
                             const d = direction.directionId;
                             const l = direction.lineId;
                             const s = station.id;
-                            
+
                             if(e.target.checked) {
-                                this.addDirection(s, l, d);
+                                this.addDirection(s, l, d, rbl);
                             } else {
-                                this.removeDirection(s, l, d);
+                                this.removeDirection(s, l, d, rbl);
                             }
                         });
 
-                        labelElement.innerHTML = `${direction.lineName} - ${direction.directionName}`;
+                        const sameLabel = station.directions.filter(
+                            other => other.lineName === direction.lineName && other.directionName === direction.directionName
+                        );
+                        let label = `${direction.lineName} - ${direction.directionName}`;
+                        if (sameLabel.length > 1) {
+                            const distinctRbls = new Set(sameLabel.map(x => String(x.rbl ?? "")));
+                            if (distinctRbls.size > 1 && rbl) {
+                                label += ` (RBL ${rbl})`;
+                            } else {
+                                label += ` (Richtung ${direction.directionId})`;
+                            }
+                        }
+                        labelElement.textContent = label;
 
                         directionsElement.appendChild(tempLine);
                     }
@@ -419,9 +475,9 @@
             const updateButton = document.getElementById(updateId);
             updateButton.addEventListener("click", () => {
                 const stationIds = window.stations.stations.map(x => {
-                    const directions = this.stations.directions[x.id] ?? [];
+                    const directions = window.stations.directions[x.id] ?? [];
 
-                    return `${x.id}+${directions.map(d => `${d.line}-${d.direction}`).join("-")}`
+                    return `${x.id}+${directions.map(d => d.rbl ? `${d.line}-${d.direction}_${d.rbl}` : `${d.line}-${d.direction}`).join("-")}`
                 }).join(",");
 
                 window.location = "?stops=" + stationIds;
@@ -530,6 +586,33 @@
         </div>
 
         <div class="section">
+            <h2>Aktualisierungsintervall (Akku)</h2>
+            <form method="GET">
+                <label for="fineRefreshInterval">Feines Intervall bei Abfahrt &le; 2 Min (Sekunden, sonst 60s):</label>
+                <br>
+                <input id="fineRefreshInterval" type="number" name="fineRefreshInterval" min="5" max="60" value="30">
+                <br>
+                <button type="submit" class="update">Update</button>
+            </form>
+        </div>
+
+        <div class="section">
+            <h2>Passwortschutz</h2>
+            <form method="POST" action="/">
+                <input type="hidden" name="adminAuthSubmitted" value="1">
+                <label style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1rem;cursor:pointer;">
+                    <input id="adminAuthEnabled" type="checkbox" name="adminAuthEnabled" value="1" style="width:auto;height:auto;margin:0;">
+                    Passwortschutz aktivieren (Benutzername: admin)
+                </label>
+                <label for="adminPassword">Passwort (leer lassen um aktuelles zu behalten):</label>
+                <br>
+                <input id="adminPassword" type="password" name="adminPassword">
+                <br>
+                <button type="submit" class="update">Update</button>
+            </form>
+        </div>
+
+        <div class="section">
             <h2>Wifi</h2>
             <form method="POST" action="/">
                 <label for="wifiName">Name:</label>
@@ -571,14 +654,18 @@
             btn.addEventListener("click", async () => {
                 btn.disabled = true;
                 statusEl.textContent = "Suche nach Update...";
+                let handedOff = false;
                 try {
                     const r = await fetch("/ota/check", { method: "POST" });
                     const data = await r.json();
                     statusEl.textContent = data.message || "Fertig";
+                    handedOff = !!data.handoff;
                 } catch (e) {
                     statusEl.textContent = "Fehler bei der Update-Prüfung";
                 } finally {
-                    btn.disabled = false;
+                    if (!handedOff) {
+                        btn.disabled = false;
+                    }
                 }
             });
         });

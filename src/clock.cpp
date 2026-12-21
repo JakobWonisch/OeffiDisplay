@@ -22,6 +22,16 @@ int minutesOfDay() {
     return t.tm_hour * 60 + t.tm_min;
 }
 
+int localDayKey() {
+    if (time(nullptr) < MIN_VALID_EPOCH) {
+        return -1;
+    }
+    time_t now = time(nullptr);
+    struct tm t;
+    localtime_r(&now, &t);
+    return t.tm_year * 1000 + t.tm_yday;
+}
+
 bool localTimeNow(int& hour, int& minute, int& second) {
     if (time(nullptr) < MIN_VALID_EPOCH) {
         return false;

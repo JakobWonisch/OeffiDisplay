@@ -11,6 +11,9 @@ namespace oeffi_clock {
 // Minutes since local midnight, or -1 while the clock is not synced.
 int minutesOfDay();
 
+// Local calendar day key (tm_year * 1000 + tm_yday), or -1 while unsynced.
+int localDayKey();
+
 // Local wall time; false while the clock is not synced.
 bool localTimeNow(int& hour, int& minute, int& second);
 

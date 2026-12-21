@@ -13,24 +13,17 @@ static constexpr uint8_t REED_SWITCH_PIN = 3;
 static constexpr int REED_CLOSED_LEVEL = 0;
 
 // Wake cadence: short display ticks update the e-ink from the RTC-cached
-// departures without Wi-Fi; a slower fetch interval rides on top, paced by
-// wake count (independent of whether the uptime clock tracks deep sleep).
+// departures without Wi-Fi; a slower adaptive fetch interval rides on top
+// (COARSE_REFRESH_INTERVAL_SEC vs configurable fine refresh interval in
+// config.h), tracked by accumulated slept time in RTC memory.
 static constexpr uint64_t WAKE_INTERVAL_US = 5ULL * 1000ULL * 1000ULL;    // 5 s
-static constexpr uint64_t FETCH_INTERVAL_US = 30ULL * 1000ULL * 1000ULL;  // 30 s
-static constexpr uint32_t FETCH_EVERY_N_WAKES =
-    static_cast<uint32_t>(FETCH_INTERVAL_US / WAKE_INTERVAL_US);
 
 // With zero departures to cycle there is nothing to repaint, so wakes drop
 // to this slower interval until a fetch finds something again.
 static constexpr uint64_t IDLE_WAKE_INTERVAL_US = 60ULL * 1000ULL * 1000ULL;  // 60 s
 
-// Daily OTA check. Time-based like the full refresh: slept time accumulates
-// in RTC memory. On failure the device just sleeps again; the next check
-// happens one day later.
-static constexpr uint64_t OTA_CHECK_INTERVAL_US =
-    24ULL * 60ULL * 60ULL * 1000ULL * 1000ULL;  // 24 h
-static constexpr uint32_t NTP_SYNC_TIMEOUT_MS = 10000;
-// Shorter NTP budget on regular fetch wakes (quiet time needs a wall clock).
+// Shorter NTP budget on regular fetch wakes (quiet time & daily 03:00 OTA
+// need a valid wall clock).
 static constexpr uint32_t TIME_SYNC_TIMEOUT_MS = 1500;
 
 // Departures are cached in RTC memory as remaining-time values decremented

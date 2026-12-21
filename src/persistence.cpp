@@ -15,6 +15,9 @@ constexpr const char* KEY_DISPLAY_MODE = "disp_mode";
 constexpr const char* KEY_QUIET_START = "qt_start";
 constexpr const char* KEY_QUIET_END = "qt_end";
 constexpr const char* KEY_QUIET_INTERVAL = "qt_int";
+constexpr const char* KEY_FINE_REFRESH = "fine_ref";
+constexpr const char* KEY_ADMIN_AUTH_EN = "auth_en";
+constexpr const char* KEY_ADMIN_AUTH_PW = "auth_pw";
 }  // namespace
 
 std::string loadStopsJson() {
@@ -106,6 +109,58 @@ void saveQuietTime(const oeffi::QuietTime& quiet) {
     prefs.putInt(KEY_QUIET_START, quiet.startMin);
     prefs.putInt(KEY_QUIET_END, quiet.endMin);
     prefs.putInt(KEY_QUIET_INTERVAL, quiet.intervalMin);
+    prefs.end();
+}
+
+int loadFineRefreshSec() {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, true)) {
+        return FINE_REFRESH_DEFAULT_SEC;
+    }
+    int v = prefs.getInt(KEY_FINE_REFRESH, FINE_REFRESH_DEFAULT_SEC);
+    prefs.end();
+    if (v < FINE_REFRESH_MIN_SEC) return FINE_REFRESH_MIN_SEC;
+    if (v > FINE_REFRESH_MAX_SEC) return FINE_REFRESH_MAX_SEC;
+    return v;
+}
+
+void saveFineRefreshSec(int seconds) {
+    if (seconds < FINE_REFRESH_MIN_SEC) seconds = FINE_REFRESH_MIN_SEC;
+    if (seconds > FINE_REFRESH_MAX_SEC) seconds = FINE_REFRESH_MAX_SEC;
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, false)) {
+        return;
+    }
+    prefs.putInt(KEY_FINE_REFRESH, seconds);
+    prefs.end();
+}
+
+bool loadAdminAuth(bool& outEnabled, String& outPassword) {
+    outEnabled = false;
+    outPassword = "";
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, true)) {
+        return false;
+    }
+    outEnabled = prefs.getBool(KEY_ADMIN_AUTH_EN, false);
+    outPassword = prefs.getString(KEY_ADMIN_AUTH_PW, "");
+    prefs.end();
+    if (outPassword.isEmpty()) {
+        outEnabled = false;
+    }
+    return outEnabled;
+}
+
+void saveAdminAuth(bool enabled, const String& password) {
+    if (password.isEmpty()) {
+        enabled = false;
+    }
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, false)) {
+        return;
+    }
+    prefs.putBool(KEY_ADMIN_AUTH_EN, enabled);
+    prefs.putString(KEY_ADMIN_AUTH_PW, password);
     prefs.end();
 }
 

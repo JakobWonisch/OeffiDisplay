@@ -35,6 +35,8 @@ void AdminServer::begin(OtaTriggerCallback onOtaCheck) {
     server_.on("/stops", HTTP_GET, [this]() { handleStops(); });
     server_.on("/start", HTTP_GET, [this]() { handleStart(); });
     server_.on("/quiet", HTTP_GET, [this]() { handleQuiet(); });
+    server_.on("/refresh", HTTP_GET, [this]() { handleRefresh(); });
+    server_.on("/auth", HTTP_GET, [this]() { handleAuth(); });
     server_.on("/ota/status", HTTP_GET, [this]() { handleOtaStatus(); });
     server_.on("/ota/check", HTTP_POST, [this]() { handleOtaCheck(); });
     server_.onNotFound([this]() { handleRoot(); });
@@ -47,8 +49,25 @@ void AdminServer::handleClient() {
     server_.handleClient();
 }
 
+bool AdminServer::requireAuth() {
+    bool enabled = false;
+    String password;
+    if (!persistence::loadAdminAuth(enabled, password)) {
+        return true;
+    }
+    if (server_.authenticate("admin", password.c_str()) ||
+        server_.authenticate("", password.c_str())) {
+        return true;
+    }
+    server_.requestAuthentication(BASIC_AUTH, "Oeffi Display Admin");
+    return false;
+}
+
 void AdminServer::handleRoot() {
     clientSeen_ = true;
+    if (!requireAuth()) {
+        return;
+    }
 
     if (server_.hasArg("stops")) {
         String stopsArg = server_.arg("stops");
@@ -95,6 +114,27 @@ void AdminServer::handleRoot() {
                       q.intervalMin);
     }
 
+    if (server_.hasArg("fineRefreshInterval")) {
+        int v = server_.arg("fineRefreshInterval").toInt();
+        if (v >= FINE_REFRESH_MIN_SEC && v <= FINE_REFRESH_MAX_SEC) {
+            persistence::saveFineRefreshSec(v);
+            Serial.printf("[http] Saved fine refresh interval %d s\n", v);
+        }
+    }
+
+    if (server_.method() == HTTP_POST && server_.hasArg("adminAuthSubmitted")) {
+        bool existingEnabled = false;
+        String existingPass;
+        persistence::loadAdminAuth(existingEnabled, existingPass);
+        bool wantEnabled = server_.hasArg("adminAuthEnabled") &&
+                           server_.arg("adminAuthEnabled") == "1";
+        String newPass = server_.hasArg("adminPassword") ? server_.arg("adminPassword") : "";
+        String effectivePass = newPass.isEmpty() ? existingPass : newPass;
+        bool effectiveEnabled = wantEnabled && !effectivePass.isEmpty();
+        persistence::saveAdminAuth(effectiveEnabled, effectivePass);
+        Serial.printf("[http] Saved admin auth (enabled=%d)\n", effectiveEnabled ? 1 : 0);
+    }
+
     std::string stopsJson = persistence::loadStopsJson();
     std::string displayMode = oeffi::displayModeToString(persistence::loadDisplayMode());
     size_t totalLen = ASSET_ADMIN_HTML_PREFIX_LEN + stopsJson.size() +
@@ -115,6 +155,9 @@ void AdminServer::handleRoot() {
 
 void AdminServer::handleStops() {
     clientSeen_ = true;
+    if (!requireAuth()) {
+        return;
+    }
     server_.sendHeader("Content-Encoding", "gzip");
     server_.sendHeader("Cache-Control", "max-age=3600");
     server_.send_P(200, "application/json; charset=utf-8",
@@ -124,6 +167,9 @@ void AdminServer::handleStops() {
 
 void AdminServer::handleStart() {
     clientSeen_ = true;
+    if (!requireAuth()) {
+        return;
+    }
     server_.sendHeader("Content-Encoding", "gzip");
     server_.send_P(200, "text/html; charset=utf-8",
                    reinterpret_cast<const char*>(ASSET_STARTUP_HTML_GZ),
@@ -132,6 +178,9 @@ void AdminServer::handleStart() {
 }
 
 void AdminServer::handleQuiet() {
+    if (!requireAuth()) {
+        return;
+    }
     auto q = persistence::loadQuietTime();
     char start[6];
     char end[6];
@@ -146,7 +195,36 @@ void AdminServer::handleQuiet() {
     server_.send(200, "application/json; charset=utf-8", out);
 }
 
+void AdminServer::handleRefresh() {
+    if (!requireAuth()) {
+        return;
+    }
+    JsonDocument doc;
+    doc["fineInterval"] = persistence::loadFineRefreshSec();
+    String out;
+    serializeJson(doc, out);
+    server_.send(200, "application/json; charset=utf-8", out);
+}
+
+void AdminServer::handleAuth() {
+    if (!requireAuth()) {
+        return;
+    }
+    bool enabled = false;
+    String password;
+    persistence::loadAdminAuth(enabled, password);
+    JsonDocument doc;
+    doc["enabled"] = enabled;
+    doc["hasPassword"] = !password.isEmpty();
+    String out;
+    serializeJson(doc, out);
+    server_.send(200, "application/json; charset=utf-8", out);
+}
+
 void AdminServer::handleOtaStatus() {
+    if (!requireAuth()) {
+        return;
+    }
     JsonDocument doc;
     doc["version"] = FIRMWARE_VERSION;
     doc["repo"] = OTA_GITHUB_OWNER "/" OTA_GITHUB_REPO;
@@ -156,6 +234,10 @@ void AdminServer::handleOtaStatus() {
 }
 
 void AdminServer::handleOtaCheck() {
+    clientSeen_ = true;
+    if (!requireAuth()) {
+        return;
+    }
     JsonDocument doc;
     bool shouldReboot = false;
     if (!onOtaCheck_) {
@@ -164,6 +246,7 @@ void AdminServer::handleOtaCheck() {
         auto res = onOtaCheck_();
         doc["checked"] = res.checked;
         doc["updated"] = res.updated;
+        doc["handoff"] = res.handoff;
         doc["latest"] = res.latestTag;
         doc["message"] = res.message;
         shouldReboot = res.updated;

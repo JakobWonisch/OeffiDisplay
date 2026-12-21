@@ -30,8 +30,9 @@ struct RtcState {
     int64_t lastSleepUs;    // last requested deep-sleep interval
     int64_t estClockUs;     // local clock estimate: us since midnight, -1 = unset
     int64_t fullRefreshElapsedUs;  // us accumulated since the last full refresh
-    int64_t otaElapsedUs;          // us accumulated since the last OTA check
-    uint32_t wakesSinceFetch;
+    int32_t lastOtaDayKey;         // localDayKey of last daily OTA check, -1 = none
+    int64_t fetchElapsedUs;        // us accumulated since the last fetch attempt
+    int32_t lastRefreshSecOfDay;   // local seconds since midnight of last fetch, -1 = unset
     RtcDeparture departures[CACHED_DEPARTURES_MAX];
     uint8_t departureCount;
     uint32_t page;
@@ -53,10 +54,11 @@ bool connectWifi(const String& ssid, const String& password);
 // (rollback protection). Call after Wi-Fi is connected.
 void markFirmwareValidOnce();
 
-// Wi-Fi fetch pacing: true on the first wake after boot and then every
-// FETCH_EVERY_N_WAKES wakes. Call noteFetchAttempt() on every connect
-// attempt so failures don't hammer Wi-Fi on every 5 s wake.
-bool isFetchDue();
+// Wi-Fi fetch pacing: true on the first wake after boot and once intervalUs
+// of slept time has accumulated since the last attempt. Call
+// noteFetchAttempt() on every connect attempt so failures don't hammer Wi-Fi
+// on every 5 s wake.
+bool isFetchDue(uint64_t intervalUs);
 void noteFetchAttempt();
 
 // Departure cache in RTC memory. storeDepartures() records remaining time;
@@ -71,16 +73,22 @@ std::vector<oeffi::Departure> loadDepartures();
 // sleep. estMinutesOfDay() returns -1 until the first successful sync.
 void syncLocalClock(int minutesOfDay, int seconds);
 int estMinutesOfDay();
+bool estLocalTime(int& hour, int& minute, int& second);
+
+// Local wall-clock timestamp of the last successful realtime departure fetch,
+// persisted across deep sleep for the e-ink footer.
+void recordRefreshTime(int hour, int minute, int second);
+bool lastRefreshTime(int& hour, int& minute, int& second);
 
 // Row-display paging state surviving deep sleep (which page, and whether a
 // row shows the next or the one-after-next departure).
 void pagingState(uint32_t& page, int32_t& departureIndex);
 void setPagingState(uint32_t page, int32_t departureIndex);
 
-// True once OTA_CHECK_INTERVAL_US of slept time has accumulated since the
-// last check. Call noteOtaCheck() when a check runs.
-bool isOtaCheckDue();
-void noteOtaCheck();
+// True once per local calendar day at or after OTA_DAILY_CHECK_MIN (03:00).
+// Call noteOtaCheck(localDayKey) when the daily check runs.
+bool isOtaCheckDue(int localDayKey, int minutesOfDay);
+void noteOtaCheck(int localDayKey);
 
 // True once EINK_FULL_REFRESH_INTERVAL_US of slept time has accumulated
 // since the last full e-ink refresh (clears partial-refresh ghosting). Call
