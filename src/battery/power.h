@@ -30,7 +30,7 @@ struct RtcState {
     int64_t lastSleepUs;    // last requested deep-sleep interval
     int64_t estClockUs;     // local clock estimate: us since midnight, -1 = unset
     int64_t fullRefreshElapsedUs;  // us accumulated since the last full refresh
-    int64_t otaElapsedUs;          // us accumulated since the last OTA check
+    int32_t lastOtaDayKey;         // localDayKey of last daily OTA check, -1 = none
     int64_t fetchElapsedUs;        // us accumulated since the last fetch attempt
     int32_t lastRefreshSecOfDay;   // local seconds since midnight of last fetch, -1 = unset
     RtcDeparture departures[CACHED_DEPARTURES_MAX];
@@ -85,10 +85,10 @@ bool lastRefreshTime(int& hour, int& minute, int& second);
 void pagingState(uint32_t& page, int32_t& departureIndex);
 void setPagingState(uint32_t page, int32_t departureIndex);
 
-// True once OTA_CHECK_INTERVAL_US of slept time has accumulated since the
-// last check. Call noteOtaCheck() when a check runs.
-bool isOtaCheckDue();
-void noteOtaCheck();
+// True once per local calendar day at or after OTA_DAILY_CHECK_MIN (03:00).
+// Call noteOtaCheck(localDayKey) when the daily check runs.
+bool isOtaCheckDue(int localDayKey, int minutesOfDay);
+void noteOtaCheck(int localDayKey);
 
 // True once EINK_FULL_REFRESH_INTERVAL_US of slept time has accumulated
 // since the last full e-ink refresh (clears partial-refresh ghosting). Call

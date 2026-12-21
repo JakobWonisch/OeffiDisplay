@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <WiFi.h>
 #include <esp_sleep.h>
 
 #include "admin_server.h"
@@ -18,17 +19,23 @@ namespace {
 Display display;
 AdminServer adminServer;
 
-// Runs the AP + admin web server until the user hits /start, the initial
-// window elapses without a client, or the hard cap is reached.
-void runSetupPortal() {
+// Runs the AP + admin web server until the user hits /start, triggers a
+// hotspot OTA hand-off, the initial window elapses without a client, or the
+// hard cap is reached. Returns true when an OTA check hand-off was requested.
+bool runSetupPortal() {
+    bool otaRequested = false;
     networking::startHotspot();
-    adminServer.begin([]() -> ota_updater::OtaCheckResult {
-        if (!networking::isWifiConnected()) {
-            ota_updater::OtaCheckResult r;
-            r.message = "Kein WLAN verbunden";
+    adminServer.begin([&otaRequested]() -> ota_updater::OtaCheckResult {
+        ota_updater::OtaCheckResult r;
+        String ssid, pass;
+        if (!persistence::loadWifiCredentials(ssid, pass)) {
+            r.message = "Kein WLAN gespeichert";
             return r;
         }
-        return ota_updater::checkAndApply(display, false);
+        otaRequested = true;
+        r.handoff = true;
+        r.message = "Prüfe Update über WLAN – Status am Display";
+        return r;
     });
     display.showWifiSetup(AP_UPTIME_AFTER_BOOT_MS / 1000, false);
 
@@ -39,8 +46,8 @@ void runSetupPortal() {
         uint32_t now = millis();
         uint32_t elapsed = now - start;
 
-        if (adminServer.wasStartRequested()) {
-            delay(300);  // Allow startup.html response to flush
+        if (otaRequested || adminServer.wasStartRequested()) {
+            delay(300);  // Allow HTTP response to flush before closing AP
             break;
         }
         if ((!adminServer.wasClientSeen() && elapsed >= AP_UPTIME_AFTER_BOOT_MS) ||
@@ -59,6 +66,59 @@ void runSetupPortal() {
         delay(10);
     }
     networking::stopHotspot();
+    return otaRequested;
+}
+
+// Serves the admin page over the already-connected home Wi-Fi (mDNS + LAN IP)
+// until /start is requested, the initial window elapses without a client, or
+// the hard cap is reached. Inline /ota/check runs directly over Wi-Fi.
+void runLanSetupPortal() {
+    networking::startMdns();
+    String ipStr = WiFi.localIP().toString();
+    adminServer.begin([]() -> ota_updater::OtaCheckResult {
+        oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
+        int minOfDay = oeffi_clock::minutesOfDay();
+        if (minOfDay < 0) {
+            ota_updater::OtaCheckResult r;
+            r.message = "Zeit-Sync fehlgeschlagen";
+            return r;
+        }
+        if (minOfDay >= OTA_DAILY_CHECK_MIN) {
+            battery_power::noteOtaCheck(oeffi_clock::localDayKey());
+        }
+        return ota_updater::checkAndApply(display, false);
+    });
+    display.showLanSetup(ipStr.c_str(), AP_UPTIME_AFTER_BOOT_MS / 1000, false);
+
+    uint32_t start = millis();
+    uint32_t lastDrawMs = 0;
+    bool drewKeepOpen = false;
+    while (true) {
+        adminServer.handleClient();
+        uint32_t now = millis();
+        uint32_t elapsed = now - start;
+
+        if (adminServer.wasStartRequested()) {
+            delay(300);  // Allow startup.html response to flush
+            break;
+        }
+        if ((!adminServer.wasClientSeen() && elapsed >= AP_UPTIME_AFTER_BOOT_MS) ||
+            elapsed >= SETUP_PORTAL_MAX_MS) {
+            break;
+        }
+
+        bool keepOpen = adminServer.wasClientSeen();
+        if ((!keepOpen && now - lastDrawMs >= 1000) || (keepOpen && !drewKeepOpen)) {
+            lastDrawMs = now;
+            drewKeepOpen = keepOpen;
+            int secsLeft =
+                elapsed < AP_UPTIME_AFTER_BOOT_MS
+                    ? static_cast<int>((AP_UPTIME_AFTER_BOOT_MS - elapsed + 500) / 1000)
+                    : 0;
+            display.showLanSetup(ipStr.c_str(), secsLeft, keepOpen);
+        }
+        delay(10);
+    }
 }
 
 // Daily OTA check. TLS cert validation needs real time, so sync NTP first.
@@ -172,12 +232,93 @@ void setup() {
 
     String wifiSsid, wifiPass;
     bool haveCreds = persistence::loadWifiCredentials(wifiSsid, wifiPass);
-    if (needsSetup || !haveCreds) {
-        if (!needsSetup) {
-            display.showLines("Kein WLAN", "gespeichert");
-        }
-        runSetupPortal();
+    bool manualOtaRequested = false;
+    bool wifiConnected = false;
+    bool forceFetch = false;
+    bool alreadyFetched = false;
+    bool fetchFailed = false;
+
+    if (!haveCreds) {
+        display.showLines("Kein WLAN", "gespeichert");
+        manualOtaRequested = runSetupPortal();
         haveCreds = persistence::loadWifiCredentials(wifiSsid, wifiPass);
+        forceFetch = haveCreds;
+    } else if (needsSetup) {
+        // Reed switch with saved creds: prefer serving the config page on the
+        // configured Wi-Fi (oeffi.local + live OTA); fall back to the hotspot
+        // only when that network is unreachable.
+        std::string truncSsid =
+            oeffi::utf8Truncate(wifiSsid.c_str(), DISPLAY_CHARACTERS);
+        display.showLines("Setup", "Verbinde mit", truncSsid.c_str());
+        if (battery_power::connectWifi(wifiSsid, wifiPass)) {
+            theft::clearHomeMisses();
+            battery_power::markFirmwareValidOnce();
+            runLanSetupPortal();
+            String newSsid, newPass;
+            haveCreds = persistence::loadWifiCredentials(newSsid, newPass);
+            bool sameCreds = haveCreds && newSsid == wifiSsid && newPass == wifiPass;
+            wifiConnected = sameCreds && networking::isWifiConnected();
+            wifiSsid = newSsid;
+            wifiPass = newPass;
+            forceFetch = haveCreds;
+        } else {
+            String prevSsid = wifiSsid;
+            String prevPass = wifiPass;
+            manualOtaRequested = runSetupPortal();
+            haveCreds = persistence::loadWifiCredentials(wifiSsid, wifiPass);
+            bool credsChanged = haveCreds && (wifiSsid != prevSsid || wifiPass != prevPass);
+            if (!manualOtaRequested && !credsChanged) {
+                alreadyFetched = true;
+                fetchFailed = true;
+            } else {
+                forceFetch = haveCreds;
+            }
+        }
+    } else if (coldBoot) {
+        // Cold boot with saved creds: connect to home Wi-Fi; if unavailable,
+        // start the hotspot setup portal so Wi-Fi can be reconfigured.
+        if (battery_power::connectWifi(wifiSsid, wifiPass)) {
+            wifiConnected = true;
+            theft::clearHomeMisses();
+            battery_power::markFirmwareValidOnce();
+        } else {
+            String prevSsid = wifiSsid;
+            String prevPass = wifiPass;
+            manualOtaRequested = runSetupPortal();
+            haveCreds = persistence::loadWifiCredentials(wifiSsid, wifiPass);
+            bool credsChanged = haveCreds && (wifiSsid != prevSsid || wifiPass != prevPass);
+            if (!manualOtaRequested && !credsChanged) {
+                alreadyFetched = true;
+                fetchFailed = true;
+            } else {
+                forceFetch = haveCreds;
+            }
+        }
+    }
+
+    if (manualOtaRequested && haveCreds) {
+        std::string truncSsid =
+            oeffi::utf8Truncate(wifiSsid.c_str(), DISPLAY_CHARACTERS);
+        display.showLines("Update-Prüfung", "Verbinde mit", truncSsid.c_str());
+        battery_power::noteFetchAttempt();
+        alreadyFetched = true;
+        if (battery_power::connectWifi(wifiSsid, wifiPass)) {
+            theft::clearHomeMisses();
+            battery_power::markFirmwareValidOnce();
+            ota_updater::runInteractiveCheck(display);  // reboots on update
+            int h, m, s;
+            if (oeffi_clock::localTimeNow(h, m, s)) {
+                battery_power::syncLocalClock(h * 60 + m, s);
+                if (h * 60 + m >= OTA_DAILY_CHECK_MIN) {
+                    battery_power::noteOtaCheck(oeffi_clock::localDayKey());
+                }
+            }
+            fetchFailed = !fetchAndCache();
+        } else {
+            display.showLines("Update-Prüfung", "WLAN Fehler", truncSsid.c_str());
+            delay(3000);
+            fetchFailed = true;
+        }
     }
 
     // Quiet time: only wake+check every `quiet.intervalMin` minutes. The wall
@@ -191,7 +332,6 @@ void setup() {
     bool quietActive =
         oeffi::isQuietTime(minutesOfDay, quiet.startMin, quiet.endMin);
 
-    bool fetchFailed = false;
     int fineRefreshSec = persistence::loadFineRefreshSec();
     auto cachedDepartures = battery_power::loadDepartures();
     int refreshIntervalSec = oeffi::selectRefreshIntervalSec(
@@ -199,10 +339,12 @@ void setup() {
         FINE_REFRESH_THRESHOLD_MIN);
     uint64_t fetchIntervalUs =
         static_cast<uint64_t>(refreshIntervalSec) * 1000000ULL;
-    if (theft::isStolenMode() ||
-        (haveCreds && (quietActive || battery_power::isFetchDue(fetchIntervalUs)))) {
+    if (!alreadyFetched &&
+        (wifiConnected || forceFetch || theft::isStolenMode() ||
+         (haveCreds && (quietActive || battery_power::isFetchDue(fetchIntervalUs))))) {
         battery_power::noteFetchAttempt();
-        bool connected = battery_power::connectWifi(wifiSsid, wifiPass);
+        bool connected =
+            wifiConnected || battery_power::connectWifi(wifiSsid, wifiPass);
         if (connected) {
             theft::clearHomeMisses();
             battery_power::markFirmwareValidOnce();
@@ -218,8 +360,10 @@ void setup() {
                                                  quiet.endMin);
             }
             fetchFailed = !fetchAndCache();
-            if (battery_power::isOtaCheckDue()) {
-                battery_power::noteOtaCheck();
+            int dayKey = oeffi_clock::localDayKey();
+            int curMin = oeffi_clock::minutesOfDay();
+            if (battery_power::isOtaCheckDue(dayKey, curMin)) {
+                battery_power::noteOtaCheck(dayKey);
                 runDailyOtaCheck();
             }
         } else {

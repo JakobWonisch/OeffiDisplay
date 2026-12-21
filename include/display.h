@@ -28,6 +28,10 @@ class Display {
     void showOtaProgress(const char* targetVersion, int percent);
 
 #if defined(VARIANT_BATTERY)
+    // Shows the LAN setup portal info (mDNS hostname + LAN IP) when the
+    // battery setup portal is served over the configured home Wi-Fi.
+    void showLanSetup(const char* ipStr, int secondsLeft, bool keepOpen);
+
     // Renders up to EINK_SLOTS_PER_PAGE departure slots, each two text rows
     // (line + minutes on top, destination below), plus a small footer with
     // lastRefreshTime (bottom-left) and FIRMWARE_VERSION (bottom-right).

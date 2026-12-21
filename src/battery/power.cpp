@@ -13,7 +13,7 @@
 namespace battery_power {
 namespace {
 
-constexpr uint32_t RTC_MAGIC = 0x0EFF1007;
+constexpr uint32_t RTC_MAGIC = 0x0EFF1008;
 constexpr int64_t DAY_US = 86400LL * 1000000LL;
 RTC_DATA_ATTR RtcState rtc;
 
@@ -36,6 +36,7 @@ void begin() {
         rtc.departureIndex = -1;       // first render starts at the next departure
         rtc.fetchElapsedUs = INT64_MAX;  // fetch immediately on the first wake
         rtc.estClockUs = -1;           // no local-clock estimate until first NTP sync
+        rtc.lastOtaDayKey = -1;
         rtc.lastRefreshSecOfDay = -1;
     } else {
         // Tick the cached countdowns and the local-clock estimate by the
@@ -54,7 +55,6 @@ void begin() {
             rtc.departures[i].remainingUs -= elapsedUs;
         }
         rtc.fullRefreshElapsedUs += elapsedUs;
-        rtc.otaElapsedUs += elapsedUs;
         if (rtc.fetchElapsedUs < INT64_MAX - elapsedUs) {
             rtc.fetchElapsedUs += elapsedUs;
         } else {
@@ -219,12 +219,15 @@ void setPagingState(uint32_t page, int32_t departureIndex) {
     rtc.departureIndex = departureIndex;
 }
 
-bool isOtaCheckDue() {
-    return rtc.otaElapsedUs >= static_cast<int64_t>(OTA_CHECK_INTERVAL_US);
+bool isOtaCheckDue(int localDayKey, int minutesOfDay) {
+    return oeffi::isDailyOtaDue(localDayKey, minutesOfDay, OTA_DAILY_CHECK_MIN,
+                                rtc.lastOtaDayKey);
 }
 
-void noteOtaCheck() {
-    rtc.otaElapsedUs = 0;
+void noteOtaCheck(int localDayKey) {
+    if (localDayKey >= 0) {
+        rtc.lastOtaDayKey = localDayKey;
+    }
 }
 
 bool isFullRefreshDue() {

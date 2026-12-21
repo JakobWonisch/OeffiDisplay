@@ -32,6 +32,9 @@ uint32_t wifiConnectedAtMs = 0;
 uint32_t lastOtaCheckMs = 0;
 uint32_t activePollMs = REALTIME_INTERVAL_MS;  // quiet time stretches this
 bool initialOtaDone = false;
+int lastDailyOtaDay = -1;
+bool otaHandoffRequested = false;
+bool pendingManualOta = false;
 bool firmwareMarkedValid = false;
 bool lastFrameValid = false;
 bool starLeft = false;
@@ -69,8 +72,21 @@ void enterRunning() {
 
     String ipStr = WiFi.localIP().toString();
     std::string truncSsid = oeffi::utf8Truncate(wifiSsid.c_str(), DISPLAY_CHARACTERS);
-    display.showLines(truncSsid.c_str(), "verbunden!", ipStr.c_str());
     Serial.printf("[main] Connected to '%s' (%s)\n", wifiSsid.c_str(), ipStr.c_str());
+
+    if (pendingManualOta) {
+        pendingManualOta = false;
+        initialOtaDone = true;
+        lastOtaCheckMs = millis();
+        ota_updater::runInteractiveCheck(display);
+        int dayKey = oeffi_clock::localDayKey();
+        if (dayKey >= 0 && oeffi_clock::minutesOfDay() >= OTA_DAILY_CHECK_MIN) {
+            lastDailyOtaDay = dayKey;
+        }
+        return;
+    }
+
+    display.showLines(truncSsid.c_str(), "verbunden!", ipStr.c_str());
 }
 
 }  // namespace
@@ -86,11 +102,30 @@ void setup() {
     adminServer.begin([]() -> ota_updater::OtaCheckResult {
         if (!networking::isWifiConnected()) {
             ota_updater::OtaCheckResult r;
-            r.message = "Kein WLAN verbunden";
+            String ssid, pass;
+            if (!persistence::loadWifiCredentials(ssid, pass)) {
+                r.message = "Kein WLAN gespeichert";
+                return r;
+            }
+            otaHandoffRequested = true;
+            r.handoff = true;
+            r.message = "Prüfe Update über WLAN – Status am Display";
             return r;
+        }
+        if (oeffi_clock::minutesOfDay() < 0) {
+            oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
+            if (oeffi_clock::minutesOfDay() < 0) {
+                ota_updater::OtaCheckResult r;
+                r.message = "Zeit-Sync fehlgeschlagen";
+                return r;
+            }
         }
         lastOtaCheckMs = millis();
         initialOtaDone = true;
+        int dayKey = oeffi_clock::localDayKey();
+        if (dayKey >= 0 && oeffi_clock::minutesOfDay() >= OTA_DAILY_CHECK_MIN) {
+            lastDailyOtaDay = dayKey;
+        }
         return ota_updater::checkAndApply(display, false);
     });
 
@@ -105,6 +140,14 @@ void loop() {
 
     switch (mode) {
         case AppMode::AP_SETUP: {
+            if (otaHandoffRequested) {
+                otaHandoffRequested = false;
+                pendingManualOta = true;
+                delay(300);  // Allow /ota/check JSON response to flush
+                enterWifiConnecting();
+                break;
+            }
+
             if (adminServer.wasStartRequested()) {
                 adminServer.resetStartRequested();
                 delay(300);  // Allow startup.html response to flush
@@ -140,7 +183,11 @@ void loop() {
             if (lastWifiDrawMs == 0 || now - lastWifiDrawMs >= 2000) {
                 lastWifiDrawMs = now;
                 std::string truncSsid = oeffi::utf8Truncate(wifiSsid.c_str(), DISPLAY_CHARACTERS);
-                display.showLines("Verbinde mit", truncSsid.c_str());
+                if (pendingManualOta) {
+                    display.showLines("Update-Prüfung", "Verbinde mit", truncSsid.c_str());
+                } else {
+                    display.showLines("Verbinde mit", truncSsid.c_str());
+                }
             }
             delay(50);
             break;
@@ -199,12 +246,24 @@ void loop() {
                 display.showFrame(lastFrame, starLeft);
             }
 
-            // Periodic auto-pull OTA check from GitHub Releases
+            // Auto-pull OTA check: 15 s after boot, every 6 h, and daily at 03:00
+            int dayKey = oeffi_clock::localDayKey();
+            int minOfDay = oeffi_clock::minutesOfDay();
             bool dueForInitial = !initialOtaDone && (now - wifiConnectedAtMs >= OTA_INITIAL_DELAY_MS);
             bool dueForPeriodic = initialOtaDone && (now - lastOtaCheckMs >= OTA_CHECK_INTERVAL_MS);
-            if (dueForInitial || dueForPeriodic) {
+            bool dueForDaily =
+                oeffi::isDailyOtaDue(dayKey, minOfDay, OTA_DAILY_CHECK_MIN, lastDailyOtaDay);
+            if (dueForInitial || dueForPeriodic || dueForDaily) {
+                if (oeffi_clock::minutesOfDay() < 0) {
+                    oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
+                    dayKey = oeffi_clock::localDayKey();
+                    minOfDay = oeffi_clock::minutesOfDay();
+                }
                 initialOtaDone = true;
                 lastOtaCheckMs = now;
+                if (dayKey >= 0 && minOfDay >= OTA_DAILY_CHECK_MIN) {
+                    lastDailyOtaDay = dayKey;
+                }
                 ota_updater::checkAndApply(display);
             }
 
