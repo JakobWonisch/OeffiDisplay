@@ -22,12 +22,8 @@ static constexpr uint64_t WAKE_INTERVAL_US = 5ULL * 1000ULL * 1000ULL;    // 5 s
 // to this slower interval until a fetch finds something again.
 static constexpr uint64_t IDLE_WAKE_INTERVAL_US = 60ULL * 1000ULL * 1000ULL;  // 60 s
 
-// Daily OTA check. Time-based like the full refresh: slept time accumulates
-// in RTC memory. On failure the device just sleeps again; the next check
-// happens one day later.
-static constexpr uint64_t OTA_CHECK_INTERVAL_US =
-    24ULL * 60ULL * 60ULL * 1000ULL * 1000ULL;  // 24 h
-// Shorter NTP budget on regular fetch wakes (quiet time needs a wall clock).
+// Shorter NTP budget on regular fetch wakes (quiet time & daily 03:00 OTA
+// need a valid wall clock).
 static constexpr uint32_t TIME_SYNC_TIMEOUT_MS = 1500;
 
 // Departures are cached in RTC memory as remaining-time values decremented

@@ -77,12 +77,15 @@ void runLanSetupPortal() {
     String ipStr = WiFi.localIP().toString();
     adminServer.begin([]() -> ota_updater::OtaCheckResult {
         oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
-        if (oeffi_clock::minutesOfDay() < 0) {
+        int minOfDay = oeffi_clock::minutesOfDay();
+        if (minOfDay < 0) {
             ota_updater::OtaCheckResult r;
             r.message = "Zeit-Sync fehlgeschlagen";
             return r;
         }
-        battery_power::noteOtaCheck();
+        if (minOfDay >= OTA_DAILY_CHECK_MIN) {
+            battery_power::noteOtaCheck(oeffi_clock::localDayKey());
+        }
         return ota_updater::checkAndApply(display, false);
     });
     display.showLanSetup(ipStr.c_str(), AP_UPTIME_AFTER_BOOT_MS / 1000, false);
@@ -302,11 +305,13 @@ void setup() {
         if (battery_power::connectWifi(wifiSsid, wifiPass)) {
             theft::clearHomeMisses();
             battery_power::markFirmwareValidOnce();
-            battery_power::noteOtaCheck();
             ota_updater::runInteractiveCheck(display);  // reboots on update
             int h, m, s;
             if (oeffi_clock::localTimeNow(h, m, s)) {
                 battery_power::syncLocalClock(h * 60 + m, s);
+                if (h * 60 + m >= OTA_DAILY_CHECK_MIN) {
+                    battery_power::noteOtaCheck(oeffi_clock::localDayKey());
+                }
             }
             fetchFailed = !fetchAndCache();
         } else {
@@ -355,8 +360,10 @@ void setup() {
                                                  quiet.endMin);
             }
             fetchFailed = !fetchAndCache();
-            if (battery_power::isOtaCheckDue()) {
-                battery_power::noteOtaCheck();
+            int dayKey = oeffi_clock::localDayKey();
+            int curMin = oeffi_clock::minutesOfDay();
+            if (battery_power::isOtaCheckDue(dayKey, curMin)) {
+                battery_power::noteOtaCheck(dayKey);
                 runDailyOtaCheck();
             }
         } else {

@@ -448,6 +448,22 @@ void test_select_refresh_interval() {
     TEST_ASSERT_EQUAL(30, selectRefreshIntervalSec(now, 60, 30, 2));
 }
 
+void test_daily_ota_due() {
+    constexpr int THREE_AM = 3 * 60;
+    // Unsynced clock never triggers
+    TEST_ASSERT_FALSE(isDailyOtaDue(-1, THREE_AM, THREE_AM, -1));
+    TEST_ASSERT_FALSE(isDailyOtaDue(126001, -1, THREE_AM, -1));
+    // Before 03:00 does not trigger
+    TEST_ASSERT_FALSE(isDailyOtaDue(126001, THREE_AM - 1, THREE_AM, -1));
+    // At and after 03:00 triggers once for that day
+    TEST_ASSERT_TRUE(isDailyOtaDue(126001, THREE_AM, THREE_AM, -1));
+    TEST_ASSERT_TRUE(isDailyOtaDue(126001, THREE_AM + 15, THREE_AM, 126000));
+    TEST_ASSERT_FALSE(isDailyOtaDue(126001, THREE_AM + 15, THREE_AM, 126001));
+    // Next day before 03:00 waits; at 03:00 triggers again
+    TEST_ASSERT_FALSE(isDailyOtaDue(126002, THREE_AM - 1, THREE_AM, 126001));
+    TEST_ASSERT_TRUE(isDailyOtaDue(126002, THREE_AM, THREE_AM, 126001));
+}
+
 void test_semver_comparison() {
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "1.0.1"));
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "v1.1.0"));
@@ -499,6 +515,7 @@ int main() {
     RUN_TEST(test_departure_rows);
     RUN_TEST(test_quiet_time);
     RUN_TEST(test_select_refresh_interval);
+    RUN_TEST(test_daily_ota_due);
     RUN_TEST(test_semver_comparison);
     RUN_TEST(test_github_release_filter);
     return UNITY_END();
