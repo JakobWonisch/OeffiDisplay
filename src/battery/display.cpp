@@ -340,6 +340,20 @@ void Display::showWifiSetup(int secondsLeft, bool keepOpen) {
     showLines(header, AP_SSID, ipLine, "v" FIRMWARE_VERSION);
 }
 
+void Display::showLanSetup(const char* ipStr, int secondsLeft, bool keepOpen) {
+    char header[24];
+    if (keepOpen || secondsLeft < 0) {
+        std::snprintf(header, sizeof(header), "Setup:");
+    } else {
+        std::snprintf(header, sizeof(header), "Setup(%ds):", secondsLeft);
+    }
+    char hostLine[24];
+    std::snprintf(hostLine, sizeof(hostLine), "%s.local", MDNS_HOSTNAME);
+    char ipLine[24];
+    std::snprintf(ipLine, sizeof(ipLine), "IP: %s", ipStr ? ipStr : "");
+    showLines(header, hostLine, ipLine, "v" FIRMWARE_VERSION);
+}
+
 void Display::showOtaProgress(const char* targetVersion, int percent) {
     char pctLine[24];
     if (percent < 0) {
