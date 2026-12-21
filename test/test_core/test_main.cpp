@@ -422,6 +422,32 @@ void test_quiet_time() {
     TEST_ASSERT_FALSE(isQuietTime(-1, 60, 300));
 }
 
+void test_select_refresh_interval() {
+    // Empty departures -> coarse interval (60s)
+    TEST_ASSERT_EQUAL(60, selectRefreshIntervalSec({}, 60, 30, 2));
+
+    // All departures > 2 min -> coarse interval (60s)
+    std::vector<Departure> far = {
+        {"U4", "Heiligenstadt", "H", 3},
+        {"18", "Burggasse", "R", 7},
+    };
+    TEST_ASSERT_EQUAL(60, selectRefreshIntervalSec(far, 60, 30, 2));
+
+    // Any departure <= 2 min -> fine interval (30s or custom)
+    std::vector<Departure> atTwo = {
+        {"U4", "Heiligenstadt", "H", 5},
+        {"18", "Burggasse", "R", 2},
+    };
+    TEST_ASSERT_EQUAL(30, selectRefreshIntervalSec(atTwo, 60, 30, 2));
+    TEST_ASSERT_EQUAL(15, selectRefreshIntervalSec(atTwo, 60, 15, 2));
+
+    // Departing now (countdown 0) -> fine interval
+    std::vector<Departure> now = {
+        {"U4", "Heiligenstadt", "H", 0},
+    };
+    TEST_ASSERT_EQUAL(30, selectRefreshIntervalSec(now, 60, 30, 2));
+}
+
 void test_semver_comparison() {
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "1.0.1"));
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0", "v1.1.0"));
@@ -472,6 +498,7 @@ int main() {
     RUN_TEST(test_display_state_one_line_mode);
     RUN_TEST(test_departure_rows);
     RUN_TEST(test_quiet_time);
+    RUN_TEST(test_select_refresh_interval);
     RUN_TEST(test_semver_comparison);
     RUN_TEST(test_github_release_filter);
     return UNITY_END();

@@ -258,6 +258,21 @@
                 document.getElementById("quietInterval").value = quiet.interval;
             } catch (_) {}
 
+            try {
+                const refreshResponse = await fetch("/refresh");
+                const refresh = await refreshResponse.json();
+                document.getElementById("fineRefreshInterval").value = refresh.fineInterval;
+            } catch (_) {}
+
+            try {
+                const authResponse = await fetch("/auth");
+                const auth = await authResponse.json();
+                document.getElementById("adminAuthEnabled").checked = Boolean(auth.enabled);
+                document.getElementById("adminPassword").placeholder = auth.hasPassword
+                    ? "Leer lassen um aktuelles zu behalten"
+                    : "Neues Passwort eingeben";
+            } catch (_) {}
+
             const optionsId = "station-picker"
             const optionsElement = document.getElementById(optionsId);
 
@@ -565,6 +580,33 @@
                 <label for="quietInterval">Intervall (Minuten):</label>
                 <br>
                 <input id="quietInterval" type="number" name="quietInterval" min="1" max="240" value="15">
+                <br>
+                <button type="submit" class="update">Update</button>
+            </form>
+        </div>
+
+        <div class="section">
+            <h2>Aktualisierungsintervall (Akku)</h2>
+            <form method="GET">
+                <label for="fineRefreshInterval">Feines Intervall bei Abfahrt &le; 2 Min (Sekunden, sonst 60s):</label>
+                <br>
+                <input id="fineRefreshInterval" type="number" name="fineRefreshInterval" min="5" max="60" value="30">
+                <br>
+                <button type="submit" class="update">Update</button>
+            </form>
+        </div>
+
+        <div class="section">
+            <h2>Passwortschutz</h2>
+            <form method="POST" action="/">
+                <input type="hidden" name="adminAuthSubmitted" value="1">
+                <label style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1rem;cursor:pointer;">
+                    <input id="adminAuthEnabled" type="checkbox" name="adminAuthEnabled" value="1" style="width:auto;height:auto;margin:0;">
+                    Passwortschutz aktivieren (Benutzername: admin)
+                </label>
+                <label for="adminPassword">Passwort (leer lassen um aktuelles zu behalten):</label>
+                <br>
+                <input id="adminPassword" type="password" name="adminPassword">
                 <br>
                 <button type="submit" class="update">Update</button>
             </form>

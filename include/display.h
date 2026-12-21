@@ -29,10 +29,12 @@ class Display {
 
 #if defined(VARIANT_BATTERY)
     // Renders up to EINK_SLOTS_PER_PAGE departure slots, each two text rows
-    // (line + minutes on top, destination below). Only the field rectangles
-    // whose content changed since the last render are partially refreshed;
-    // an unchanged screen is not touched.
-    void showDepartureRows(const oeffi::DepartureRow* rows, size_t count);
+    // (line + minutes on top, destination below), plus a small footer with
+    // lastRefreshTime (bottom-left) and FIRMWARE_VERSION (bottom-right).
+    // Only the field rectangles whose content changed since the last render
+    // are partially refreshed; an unchanged screen is not touched.
+    void showDepartureRows(const oeffi::DepartureRow* rows, size_t count,
+                           const char* lastRefreshTime = nullptr);
 #endif
 
     // Next render uses a full refresh instead of a partial one (e-ink

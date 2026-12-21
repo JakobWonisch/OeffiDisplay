@@ -21,4 +21,10 @@ void saveDisplayMode(oeffi::DisplayMode mode);
 oeffi::QuietTime loadQuietTime();
 void saveQuietTime(const oeffi::QuietTime& quiet);
 
+int loadFineRefreshSec();
+void saveFineRefreshSec(int seconds);
+
+bool loadAdminAuth(bool& outEnabled, String& outPassword);
+void saveAdminAuth(bool enabled, const String& password);
+
 }  // namespace persistence

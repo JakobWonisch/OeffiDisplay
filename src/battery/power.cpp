@@ -4,6 +4,7 @@
 #include <esp_ota_ops.h>
 #include <esp_sleep.h>
 #include <esp_timer.h>
+#include <climits>
 #include <cstring>
 
 #include "config.h"
@@ -12,7 +13,7 @@
 namespace battery_power {
 namespace {
 
-constexpr uint32_t RTC_MAGIC = 0x0EFF1006;
+constexpr uint32_t RTC_MAGIC = 0x0EFF1007;
 constexpr int64_t DAY_US = 86400LL * 1000000LL;
 RTC_DATA_ATTR RtcState rtc;
 
@@ -32,9 +33,10 @@ void begin() {
     if (rtc.magic != RTC_MAGIC) {
         memset(&rtc, 0, sizeof(rtc));
         rtc.magic = RTC_MAGIC;
-        rtc.departureIndex = -1;  // first render starts at the next departure
-        rtc.wakesSinceFetch = FETCH_EVERY_N_WAKES;  // fetch on the first wake
-        rtc.estClockUs = -1;      // no local-clock estimate until first NTP sync
+        rtc.departureIndex = -1;       // first render starts at the next departure
+        rtc.fetchElapsedUs = INT64_MAX;  // fetch immediately on the first wake
+        rtc.estClockUs = -1;           // no local-clock estimate until first NTP sync
+        rtc.lastRefreshSecOfDay = -1;
     } else {
         // Tick the cached countdowns and the local-clock estimate by the
         // slept interval. The requested interval (recorded by sleepDeep) is
@@ -53,18 +55,22 @@ void begin() {
         }
         rtc.fullRefreshElapsedUs += elapsedUs;
         rtc.otaElapsedUs += elapsedUs;
+        if (rtc.fetchElapsedUs < INT64_MAX - elapsedUs) {
+            rtc.fetchElapsedUs += elapsedUs;
+        } else {
+            rtc.fetchElapsedUs = INT64_MAX;
+        }
         if (rtc.estClockUs >= 0) {
             rtc.estClockUs += elapsedUs;
             while (rtc.estClockUs >= DAY_US) {
                 rtc.estClockUs -= DAY_US;
             }
         }
-        Serial.printf("[wake] elapsed=%lldms wakesSinceFetch=%u\n",
+        Serial.printf("[wake] elapsed=%lldms fetchElapsed=%lldms\n",
                       static_cast<long long>(elapsedUs / 1000),
-                      static_cast<unsigned>(rtc.wakesSinceFetch));
+                      static_cast<long long>(rtc.fetchElapsedUs / 1000));
     }
     rtc.lastWakeUs = now;
-    rtc.wakesSinceFetch++;
     rtc.bootCount++;
     pinMode(REED_SWITCH_PIN, INPUT_PULLUP);
 }
@@ -123,12 +129,12 @@ void markFirmwareValidOnce() {
     }
 }
 
-bool isFetchDue() {
-    return rtc.wakesSinceFetch >= FETCH_EVERY_N_WAKES;
+bool isFetchDue(uint64_t intervalUs) {
+    return rtc.fetchElapsedUs >= static_cast<int64_t>(intervalUs);
 }
 
 void noteFetchAttempt() {
-    rtc.wakesSinceFetch = 0;
+    rtc.fetchElapsedUs = 0;
 }
 
 void storeDepartures(const std::vector<oeffi::Departure>& departures) {
@@ -145,7 +151,7 @@ void storeDepartures(const std::vector<oeffi::Departure>& departures) {
         c.trip[sizeof(c.trip) - 1] = '\0';
     }
     rtc.departureCount = n;
-    rtc.wakesSinceFetch = 0;
+    rtc.fetchElapsedUs = 0;
 }
 
 std::vector<oeffi::Departure> loadDepartures() {
@@ -176,6 +182,31 @@ int estMinutesOfDay() {
         return -1;
     }
     return static_cast<int>(rtc.estClockUs / 60000000LL);
+}
+
+bool estLocalTime(int& hour, int& minute, int& second) {
+    if (rtc.estClockUs < 0) {
+        return false;
+    }
+    int totalSec = static_cast<int>((rtc.estClockUs / 1000000LL) % 86400LL);
+    hour = totalSec / 3600;
+    minute = (totalSec % 3600) / 60;
+    second = totalSec % 60;
+    return true;
+}
+
+void recordRefreshTime(int hour, int minute, int second) {
+    rtc.lastRefreshSecOfDay = hour * 3600 + minute * 60 + second;
+}
+
+bool lastRefreshTime(int& hour, int& minute, int& second) {
+    if (rtc.lastRefreshSecOfDay < 0) {
+        return false;
+    }
+    hour = rtc.lastRefreshSecOfDay / 3600;
+    minute = (rtc.lastRefreshSecOfDay % 3600) / 60;
+    second = rtc.lastRefreshSecOfDay % 60;
+    return true;
 }
 
 void pagingState(uint32_t& page, int32_t& departureIndex) {
