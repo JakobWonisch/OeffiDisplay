@@ -18,17 +18,23 @@ namespace {
 Display display;
 AdminServer adminServer;
 
-// Runs the AP + admin web server until the user hits /start, the initial
-// window elapses without a client, or the hard cap is reached.
-void runSetupPortal() {
+// Runs the AP + admin web server until the user hits /start, triggers a
+// hotspot OTA hand-off, the initial window elapses without a client, or the
+// hard cap is reached. Returns true when an OTA check hand-off was requested.
+bool runSetupPortal() {
+    bool otaRequested = false;
     networking::startHotspot();
-    adminServer.begin([]() -> ota_updater::OtaCheckResult {
-        if (!networking::isWifiConnected()) {
-            ota_updater::OtaCheckResult r;
-            r.message = "Kein WLAN verbunden";
+    adminServer.begin([&otaRequested]() -> ota_updater::OtaCheckResult {
+        ota_updater::OtaCheckResult r;
+        String ssid, pass;
+        if (!persistence::loadWifiCredentials(ssid, pass)) {
+            r.message = "Kein WLAN gespeichert";
             return r;
         }
-        return ota_updater::checkAndApply(display, false);
+        otaRequested = true;
+        r.handoff = true;
+        r.message = "Prüfe Update über WLAN – Status am Display";
+        return r;
     });
     display.showWifiSetup(AP_UPTIME_AFTER_BOOT_MS / 1000, false);
 
@@ -39,8 +45,8 @@ void runSetupPortal() {
         uint32_t now = millis();
         uint32_t elapsed = now - start;
 
-        if (adminServer.wasStartRequested()) {
-            delay(300);  // Allow startup.html response to flush
+        if (otaRequested || adminServer.wasStartRequested()) {
+            delay(300);  // Allow HTTP response to flush before closing AP
             break;
         }
         if ((!adminServer.wasClientSeen() && elapsed >= AP_UPTIME_AFTER_BOOT_MS) ||
@@ -59,6 +65,7 @@ void runSetupPortal() {
         delay(10);
     }
     networking::stopHotspot();
+    return otaRequested;
 }
 
 // Daily OTA check. TLS cert validation needs real time, so sync NTP first.
@@ -172,12 +179,38 @@ void setup() {
 
     String wifiSsid, wifiPass;
     bool haveCreds = persistence::loadWifiCredentials(wifiSsid, wifiPass);
+    bool manualOtaRequested = false;
     if (needsSetup || !haveCreds) {
         if (!needsSetup) {
             display.showLines("Kein WLAN", "gespeichert");
         }
-        runSetupPortal();
+        manualOtaRequested = runSetupPortal();
         haveCreds = persistence::loadWifiCredentials(wifiSsid, wifiPass);
+    }
+
+    bool alreadyFetched = false;
+    bool fetchFailed = false;
+    if (manualOtaRequested && haveCreds) {
+        std::string truncSsid =
+            oeffi::utf8Truncate(wifiSsid.c_str(), DISPLAY_CHARACTERS);
+        display.showLines("Update-Prüfung", "Verbinde mit", truncSsid.c_str());
+        battery_power::noteFetchAttempt();
+        alreadyFetched = true;
+        if (battery_power::connectWifi(wifiSsid, wifiPass)) {
+            theft::clearHomeMisses();
+            battery_power::markFirmwareValidOnce();
+            battery_power::noteOtaCheck();
+            ota_updater::runInteractiveCheck(display);  // reboots on update
+            int h, m, s;
+            if (oeffi_clock::localTimeNow(h, m, s)) {
+                battery_power::syncLocalClock(h * 60 + m, s);
+            }
+            fetchFailed = !fetchAndCache();
+        } else {
+            display.showLines("Update-Prüfung", "WLAN Fehler", truncSsid.c_str());
+            delay(3000);
+            fetchFailed = true;
+        }
     }
 
     // Quiet time: only wake+check every `quiet.intervalMin` minutes. The wall
@@ -191,7 +224,6 @@ void setup() {
     bool quietActive =
         oeffi::isQuietTime(minutesOfDay, quiet.startMin, quiet.endMin);
 
-    bool fetchFailed = false;
     int fineRefreshSec = persistence::loadFineRefreshSec();
     auto cachedDepartures = battery_power::loadDepartures();
     int refreshIntervalSec = oeffi::selectRefreshIntervalSec(
@@ -199,8 +231,9 @@ void setup() {
         FINE_REFRESH_THRESHOLD_MIN);
     uint64_t fetchIntervalUs =
         static_cast<uint64_t>(refreshIntervalSec) * 1000000ULL;
-    if (theft::isStolenMode() ||
-        (haveCreds && (quietActive || battery_power::isFetchDue(fetchIntervalUs)))) {
+    if (!alreadyFetched &&
+        (theft::isStolenMode() ||
+         (haveCreds && (quietActive || battery_power::isFetchDue(fetchIntervalUs))))) {
         battery_power::noteFetchAttempt();
         bool connected = battery_power::connectWifi(wifiSsid, wifiPass);
         if (connected) {

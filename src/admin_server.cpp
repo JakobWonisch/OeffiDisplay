@@ -234,6 +234,7 @@ void AdminServer::handleOtaStatus() {
 }
 
 void AdminServer::handleOtaCheck() {
+    clientSeen_ = true;
     if (!requireAuth()) {
         return;
     }
@@ -245,6 +246,7 @@ void AdminServer::handleOtaCheck() {
         auto res = onOtaCheck_();
         doc["checked"] = res.checked;
         doc["updated"] = res.updated;
+        doc["handoff"] = res.handoff;
         doc["latest"] = res.latestTag;
         doc["message"] = res.message;
         shouldReboot = res.updated;

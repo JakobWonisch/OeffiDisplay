@@ -654,14 +654,18 @@
             btn.addEventListener("click", async () => {
                 btn.disabled = true;
                 statusEl.textContent = "Suche nach Update...";
+                let handedOff = false;
                 try {
                     const r = await fetch("/ota/check", { method: "POST" });
                     const data = await r.json();
                     statusEl.textContent = data.message || "Fertig";
+                    handedOff = !!data.handoff;
                 } catch (e) {
                     statusEl.textContent = "Fehler bei der Update-Prüfung";
                 } finally {
-                    btn.disabled = false;
+                    if (!handedOff) {
+                        btn.disabled = false;
+                    }
                 }
             });
         });

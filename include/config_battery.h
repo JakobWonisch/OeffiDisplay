@@ -27,7 +27,6 @@ static constexpr uint64_t IDLE_WAKE_INTERVAL_US = 60ULL * 1000ULL * 1000ULL;  //
 // happens one day later.
 static constexpr uint64_t OTA_CHECK_INTERVAL_US =
     24ULL * 60ULL * 60ULL * 1000ULL * 1000ULL;  // 24 h
-static constexpr uint32_t NTP_SYNC_TIMEOUT_MS = 10000;
 // Shorter NTP budget on regular fetch wakes (quiet time needs a wall clock).
 static constexpr uint32_t TIME_SYNC_TIMEOUT_MS = 1500;
 

@@ -38,6 +38,7 @@ static constexpr size_t REALTIME_NUMBER_DEPARTURES = 2;
 static constexpr size_t DISPLAY_CHARACTERS = 16;
 
 static constexpr uint32_t HTTP_TIMEOUT_MS = 10000;
+static constexpr uint32_t NTP_SYNC_TIMEOUT_MS = 10000;
 
 // POSIX TZ rule for Europe/Vienna (CET + CEST auto-switch, last Sundays of
 // March/October). Used for quiet-time evaluation and OTA TLS cert checks.

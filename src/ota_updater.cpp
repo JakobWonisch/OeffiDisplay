@@ -7,8 +7,10 @@
 #include <WiFiClientSecure.h>
 #include <esp_ota_ops.h>
 
+#include "clock.h"
 #include "config.h"
 #include "github_root_cas.h"
+#include "oeffi_types.h"
 #include "semver.h"
 
 namespace ota_updater {
@@ -210,6 +212,36 @@ OtaCheckResult checkAndApply(Display& display, bool rebootOnSuccess) {
         delay(1000);
         ESP.restart();
     }
+    return res;
+}
+
+OtaCheckResult runInteractiveCheck(Display& display) {
+    display.showLines("Update-Prüfung", "Suche Update...", "v" FIRMWARE_VERSION);
+
+    if (oeffi_clock::minutesOfDay() < 0) {
+        oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
+    }
+    if (oeffi_clock::minutesOfDay() < 0) {
+        Serial.println("[ota] NTP sync failed during interactive check");
+        display.showLines("Update-Prüfung", "Zeit-Sync", "fehlgeschlagen");
+        delay(3000);
+        OtaCheckResult r;
+        r.message = "Zeit-Sync fehlgeschlagen";
+        return r;
+    }
+
+    OtaCheckResult res = checkAndApply(display, true);  // reboots on success
+    if (res.checked) {
+        std::string latestLine =
+            res.latestTag.empty()
+                ? ""
+                : oeffi::utf8Truncate("GitHub: " + res.latestTag, DISPLAY_CHARACTERS);
+        display.showLines("Firmware aktuell", "v" FIRMWARE_VERSION, latestLine.c_str());
+    } else {
+        std::string errLine = oeffi::utf8Truncate(res.message, DISPLAY_CHARACTERS);
+        display.showLines("Update Fehler", errLine.c_str());
+    }
+    delay(3000);
     return res;
 }
 
