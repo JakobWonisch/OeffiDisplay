@@ -30,12 +30,22 @@ constexpr int16_t FIELD_BAND_H = 27;
 constexpr size_t LINE_CHARS = 14;
 constexpr size_t DEST_CHARS = 14;
 
+// Small 6px-cap footer strip below the third slot (y = 191..199): last
+// realtime refresh timestamp bottom-left, firmware version bottom-right.
+// Disjoint from slot 2's bottom band (164..190) and the minutes strip.
+constexpr int16_t FOOTER_TOP_Y = 191;
+constexpr int16_t FOOTER_H = 9;
+constexpr int16_t FOOTER_BASELINE = 198;
+constexpr int16_t FOOTER_LEFT_X = 4;
+constexpr int16_t FOOTER_RIGHT_X = 196;
+constexpr int16_t FOOTER_LEFT_W = 104;  // multiple of 8 for SSD1681 alignment
+
 // Last-rendered field contents in RTC memory (survives deep sleep): a wake
 // repaints only the field windows that actually changed. pendingFull arms
 // the full-refresh waveform for the next render; slotsValid tracks whether
 // rendered.slots still matches what is on the panel (status screens
 // invalidate it).
-constexpr uint32_t RENDERED_MAGIC = 0x0EFF1D15;
+constexpr uint32_t RENDERED_MAGIC = 0x0EFF1D16;
 struct RenderedSlot {
     char line[16];
     char dest[24];
@@ -46,6 +56,7 @@ RTC_DATA_ATTR struct {
     uint8_t pendingFull;
     uint8_t slotsValid;
     RenderedSlot slots[EINK_SLOTS_PER_PAGE];
+    char footerLeft[16];
 } rendered;
 
 void ensureRenderedInit() {
@@ -98,11 +109,28 @@ void drawAllFields(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
     }
 }
 
+void drawFooter(U8G2_FOR_ADAFRUIT_GFX& u8g2, const char* timestamp,
+                bool drawRight) {
+    u8g2.setFont(u8g2_font_5x7_tr);
+    if (timestamp && timestamp[0] != '\0') {
+        u8g2.setCursor(FOOTER_LEFT_X, FOOTER_BASELINE);
+        u8g2.print(timestamp);
+    }
+    if (drawRight) {
+        const char* ver = "v" FIRMWARE_VERSION;
+        int16_t x = static_cast<int16_t>(FOOTER_RIGHT_X - u8g2.getUTF8Width(ver));
+        u8g2.setCursor(x, FOOTER_BASELINE);
+        u8g2.print(ver);
+    }
+    u8g2.setFont(u8g2_font_10x20_tf);
+}
+
 // fullRefresh=false still uses a partial waveform over the whole panel
 // (cheap repaint when almost everything changed); true uses the full
 // refresh waveform for anti-ghosting maintenance.
 void refreshAll(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
-                const RenderedSlot* slots, bool fullRefresh) {
+                const RenderedSlot* slots, const char* footerLeft,
+                bool fullRefresh) {
     if (fullRefresh) {
         eink.setFullWindow();
     } else {
@@ -112,19 +140,30 @@ void refreshAll(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
     do {
         eink.fillScreen(GxEPD_WHITE);
         drawAllFields(eink, u8g2, slots);
+        drawFooter(u8g2, footerLeft, true);
     } while (eink.nextPage());
 }
 
 void refreshMinutesStrip(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
                          const RenderedSlot* slots) {
     eink.setPartialWindow(MINUTES_STRIP_X, 0, eink.width() - MINUTES_STRIP_X,
-                          eink.height());
+                          FOOTER_TOP_Y);
     eink.firstPage();
     do {
         eink.fillScreen(GxEPD_WHITE);
         for (int s = 0; s < EINK_SLOTS_PER_PAGE; s++) {
             drawField(eink, u8g2, 2, s, slots);
         }
+    } while (eink.nextPage());
+}
+
+void refreshFooterLeft(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
+                       const char* footerLeft) {
+    eink.setPartialWindow(0, FOOTER_TOP_Y, FOOTER_LEFT_W, FOOTER_H);
+    eink.firstPage();
+    do {
+        eink.fillScreen(GxEPD_WHITE);
+        drawFooter(u8g2, footerLeft, false);
     } while (eink.nextPage());
 }
 
@@ -207,7 +246,8 @@ void Display::showFrame(const oeffi::DisplayFrame& frame, bool /*starLeft*/) {
     renderLines(true, l0, l1, l2, l3);
 }
 
-void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count) {
+void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count,
+                                const char* lastRefreshTime) {
     ensureRenderedInit();
     RenderedSlot next[EINK_SLOTS_PER_PAGE] = {};
     for (size_t i = 0; i < EINK_SLOTS_PER_PAGE; i++) {
@@ -225,9 +265,17 @@ void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count) {
         }
     }
 
+    char nextFooterLeft[sizeof(rendered.footerLeft)] = "";
+    if (lastRefreshTime && lastRefreshTime[0] != '\0') {
+        std::strncpy(nextFooterLeft, lastRefreshTime, sizeof(nextFooterLeft) - 1);
+        nextFooterLeft[sizeof(nextFooterLeft) - 1] = '\0';
+    }
+
     bool lineDirty[EINK_SLOTS_PER_PAGE];
     bool destDirty[EINK_SLOTS_PER_PAGE];
     bool minutesDirty = !rendered.slotsValid;
+    bool footerDirty = !rendered.slotsValid ||
+                       std::strcmp(nextFooterLeft, rendered.footerLeft) != 0;
     int windows = 0;
     for (int i = 0; i < EINK_SLOTS_PER_PAGE; i++) {
         lineDirty[i] = !rendered.slotsValid ||
@@ -242,19 +290,22 @@ void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count) {
     if (minutesDirty) {
         windows++;
     }
+    if (footerDirty) {
+        windows++;
+    }
 
-    Serial.printf("[disp] dirty: min=%d line=%d%d%d dest=%d%d%d windows=%d\n",
+    Serial.printf("[disp] dirty: min=%d line=%d%d%d dest=%d%d%d foot=%d windows=%d\n",
                   minutesDirty ? 1 : 0, lineDirty[0] ? 1 : 0, lineDirty[1] ? 1 : 0,
                   lineDirty[2] ? 1 : 0, destDirty[0] ? 1 : 0, destDirty[1] ? 1 : 0,
-                  destDirty[2] ? 1 : 0, windows);
+                  destDirty[2] ? 1 : 0, footerDirty ? 1 : 0, windows);
 
     if (rendered.pendingFull) {
         rendered.pendingFull = 0;
-        refreshAll(eink_, u8g2_, next, true);
+        refreshAll(eink_, u8g2_, next, nextFooterLeft, true);
     } else if (windows >= 4) {
         // Nearly everything changed: one whole-area partial window beats
         // many small ones (still the fast, flicker-free waveform).
-        refreshAll(eink_, u8g2_, next, false);
+        refreshAll(eink_, u8g2_, next, nextFooterLeft, false);
     } else {
         if (minutesDirty) {
             refreshMinutesStrip(eink_, u8g2_, next);
@@ -267,9 +318,13 @@ void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count) {
                 refreshFieldRect(eink_, u8g2_, 1, i, next);
             }
         }
+        if (footerDirty) {
+            refreshFooterLeft(eink_, u8g2_, nextFooterLeft);
+        }
     }
 
     std::memcpy(rendered.slots, next, sizeof(next));
+    std::memcpy(rendered.footerLeft, nextFooterLeft, sizeof(nextFooterLeft));
     rendered.slotsValid = 1;
 }
 
@@ -280,7 +335,9 @@ void Display::showWifiSetup(int secondsLeft, bool keepOpen) {
     } else {
         std::snprintf(header, sizeof(header), "WIFI(%ds):", secondsLeft);
     }
-    showLines(header, AP_SSID, "IP:", AP_IP_STR);
+    char ipLine[24];
+    std::snprintf(ipLine, sizeof(ipLine), "IP: %s", AP_IP_STR);
+    showLines(header, AP_SSID, ipLine, "v" FIRMWARE_VERSION);
 }
 
 void Display::showOtaProgress(const char* targetVersion, int percent) {

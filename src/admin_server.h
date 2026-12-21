@@ -19,10 +19,13 @@ class AdminServer {
     void resetStartRequested() { startRequested_ = false; }
 
   private:
+    bool requireAuth();
     void handleRoot();
     void handleStops();
     void handleStart();
     void handleQuiet();
+    void handleRefresh();
+    void handleAuth();
     void handleOtaStatus();
     void handleOtaCheck();
 

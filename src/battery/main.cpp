@@ -86,6 +86,10 @@ bool fetchAndCache() {
         return false;
     }
     battery_power::storeDepartures(departures);
+    int h, m, s;
+    if (oeffi_clock::localTimeNow(h, m, s) || battery_power::estLocalTime(h, m, s)) {
+        battery_power::recordRefreshTime(h, m, s);
+    }
     Serial.printf("[fetch] cached %u departures\n",
                   static_cast<unsigned>(departures.size()));
     return true;
@@ -136,7 +140,12 @@ bool renderDepartureRows(bool haveCreds, bool fetchFailed) {
         display.requestFullRefresh();
         battery_power::noteFullRefresh();
     }
-    display.showDepartureRows(rows, EINK_SLOTS_PER_PAGE);
+    char refreshStr[16] = "";
+    int h, m, s;
+    if (battery_power::lastRefreshTime(h, m, s)) {
+        std::snprintf(refreshStr, sizeof(refreshStr), "%02d:%02d:%02d", h, m, s);
+    }
+    display.showDepartureRows(rows, EINK_SLOTS_PER_PAGE, refreshStr);
     return true;
 }
 
@@ -183,8 +192,15 @@ void setup() {
         oeffi::isQuietTime(minutesOfDay, quiet.startMin, quiet.endMin);
 
     bool fetchFailed = false;
+    int fineRefreshSec = persistence::loadFineRefreshSec();
+    auto cachedDepartures = battery_power::loadDepartures();
+    int refreshIntervalSec = oeffi::selectRefreshIntervalSec(
+        cachedDepartures, COARSE_REFRESH_INTERVAL_SEC, fineRefreshSec,
+        FINE_REFRESH_THRESHOLD_MIN);
+    uint64_t fetchIntervalUs =
+        static_cast<uint64_t>(refreshIntervalSec) * 1000000ULL;
     if (theft::isStolenMode() ||
-        (haveCreds && (quietActive || battery_power::isFetchDue()))) {
+        (haveCreds && (quietActive || battery_power::isFetchDue(fetchIntervalUs)))) {
         battery_power::noteFetchAttempt();
         bool connected = battery_power::connectWifi(wifiSsid, wifiPass);
         if (connected) {

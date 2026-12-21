@@ -13,12 +13,10 @@ static constexpr uint8_t REED_SWITCH_PIN = 3;
 static constexpr int REED_CLOSED_LEVEL = 0;
 
 // Wake cadence: short display ticks update the e-ink from the RTC-cached
-// departures without Wi-Fi; a slower fetch interval rides on top, paced by
-// wake count (independent of whether the uptime clock tracks deep sleep).
+// departures without Wi-Fi; a slower adaptive fetch interval rides on top
+// (COARSE_REFRESH_INTERVAL_SEC vs configurable fine refresh interval in
+// config.h), tracked by accumulated slept time in RTC memory.
 static constexpr uint64_t WAKE_INTERVAL_US = 5ULL * 1000ULL * 1000ULL;    // 5 s
-static constexpr uint64_t FETCH_INTERVAL_US = 30ULL * 1000ULL * 1000ULL;  // 30 s
-static constexpr uint32_t FETCH_EVERY_N_WAKES =
-    static_cast<uint32_t>(FETCH_INTERVAL_US / WAKE_INTERVAL_US);
 
 // With zero departures to cycle there is nothing to repaint, so wakes drop
 // to this slower interval until a fetch finds something again.

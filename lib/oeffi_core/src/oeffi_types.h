@@ -67,6 +67,13 @@ struct QuietTime {
 // startMin == endMin (quiet time disabled) both return false.
 bool isQuietTime(int minutesOfDay, int startMin, int endMin);
 
+// Adaptive battery refresh interval: returns fineIntervalSec when any
+// upcoming departure has countdown <= thresholdMin, else coarseIntervalSec.
+int selectRefreshIntervalSec(const std::vector<Departure>& departures,
+                             int coarseIntervalSec,
+                             int fineIntervalSec,
+                             int thresholdMin = 2);
+
 // Stop query/JSON serialization & URL builder
 std::vector<StopConfig> parseStopsQuery(const std::string& query);
 std::string stopsToJson(const std::vector<StopConfig>& stops);
