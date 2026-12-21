@@ -218,9 +218,7 @@ OtaCheckResult checkAndApply(Display& display, bool rebootOnSuccess) {
 OtaCheckResult runInteractiveCheck(Display& display) {
     display.showLines("Update-Prüfung", "Suche Update...", "v" FIRMWARE_VERSION);
 
-    if (oeffi_clock::minutesOfDay() < 0) {
-        oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
-    }
+    oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
     if (oeffi_clock::minutesOfDay() < 0) {
         Serial.println("[ota] NTP sync failed during interactive check");
         display.showLines("Update-Prüfung", "Zeit-Sync", "fehlgeschlagen");
