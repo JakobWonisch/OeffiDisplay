@@ -57,7 +57,7 @@ void markFirmwareValidOnce();
 // Wi-Fi fetch pacing: true on the first wake after boot and once intervalUs
 // of slept time has accumulated since the last attempt. Call
 // noteFetchAttempt() on every connect attempt so failures don't hammer Wi-Fi
-// on every 5 s wake.
+// on every wake.
 bool isFetchDue(uint64_t intervalUs);
 void noteFetchAttempt();
 

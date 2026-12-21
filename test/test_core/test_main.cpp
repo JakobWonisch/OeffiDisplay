@@ -369,35 +369,34 @@ void test_departure_rows() {
     };
     DepartureRow rows[3];
 
-    // Page 0, index 0: next departures of 10A, 52, D.
-    TEST_ASSERT_EQUAL(2, departureRows(deps, 0, 0, rows, 3));
+    // Page 0: next + next-next departures of 10A, 52, D.
+    TEST_ASSERT_EQUAL(2, departureRows(deps, 0, rows, 3));
     TEST_ASSERT_TRUE(rows[0].valid);
     TEST_ASSERT_EQUAL_STRING("10A", rows[0].line.c_str());
     TEST_ASSERT_EQUAL_STRING("Dest A", rows[0].destination.c_str());
     TEST_ASSERT_EQUAL(2, rows[0].countdown);
+    TEST_ASSERT_EQUAL(9, rows[0].countdownNext);  // "the one after next"
     TEST_ASSERT_EQUAL_STRING("52", rows[1].line.c_str());
-    TEST_ASSERT_EQUAL_STRING("D", rows[2].line.c_str());
-
-    // Page 0, index 1: "the one after next"; groups with a single
-    // departure wrap modulo their count.
-    departureRows(deps, 0, 1, rows, 3);
-    TEST_ASSERT_EQUAL(9, rows[0].countdown);
     TEST_ASSERT_EQUAL(6, rows[1].countdown);
-    TEST_ASSERT_EQUAL(8, rows[2].countdown);
+    TEST_ASSERT_EQUAL(-1, rows[1].countdownNext);  // single departure: no "dann"
+    TEST_ASSERT_EQUAL_STRING("D", rows[2].line.c_str());
+    TEST_ASSERT_EQUAL(-1, rows[2].countdownNext);
 
-    // Page 1, index 0: U4 + U6; last row stays invalid (and is cleared).
-    departureRows(deps, 1, 0, rows, 3);
+    // Page 1: U4 + U6; last row stays invalid (and is cleared).
+    departureRows(deps, 1, rows, 3);
     TEST_ASSERT_EQUAL_STRING("U4", rows[0].line.c_str());
     TEST_ASSERT_EQUAL(1, rows[0].countdown);
+    TEST_ASSERT_EQUAL(4, rows[0].countdownNext);
     TEST_ASSERT_EQUAL_STRING("U6", rows[1].line.c_str());
+    TEST_ASSERT_EQUAL(-1, rows[1].countdownNext);
     TEST_ASSERT_FALSE(rows[2].valid);
 
     // Page index wraps modulo the page count.
-    departureRows(deps, 2, 0, rows, 3);
+    departureRows(deps, 2, rows, 3);
     TEST_ASSERT_EQUAL_STRING("10A", rows[0].line.c_str());
 
     // No departures -> 0 pages, all rows invalid.
-    TEST_ASSERT_EQUAL(0, departureRows({}, 0, 0, rows, 3));
+    TEST_ASSERT_EQUAL(0, departureRows({}, 0, rows, 3));
     TEST_ASSERT_FALSE(rows[0].valid);
 }
 

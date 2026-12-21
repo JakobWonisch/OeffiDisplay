@@ -160,7 +160,7 @@ DisplayFrame DisplayState::update(
 }
 
 size_t departureRows(const std::vector<Departure>& departures, size_t page,
-                     int departureIndex, DepartureRow* rows, size_t rowsPerPage) {
+                     DepartureRow* rows, size_t rowsPerPage) {
     for (size_t r = 0; r < rowsPerPage; r++) {
         rows[r] = DepartureRow{};
     }
@@ -181,13 +181,12 @@ size_t departureRows(const std::vector<Departure>& departures, size_t page,
         if (matching.empty()) {
             continue;
         }
-        size_t idx = departureIndex < 0
-                         ? 0
-                         : static_cast<size_t>(departureIndex) % matching.size();
-        const Departure* d = matching[idx];
-        rows[r].line = d->line;
-        rows[r].destination = d->direction;
-        rows[r].countdown = d->countdown;
+        rows[r].line = matching[0]->line;
+        rows[r].destination = matching[0]->direction;
+        rows[r].countdown = matching[0]->countdown;
+        if (matching.size() > 1) {
+            rows[r].countdownNext = matching[1]->countdown;
+        }
         rows[r].valid = true;
     }
     return numPages;

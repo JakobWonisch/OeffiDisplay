@@ -167,20 +167,16 @@ bool renderDepartureRows(bool haveCreds, bool fetchFailed) {
     uint32_t page;
     int32_t departureIndex;
     battery_power::pagingState(page, departureIndex);
-    departureIndex++;
-    if (departureIndex >= static_cast<int32_t>(REALTIME_NUMBER_DEPARTURES)) {
-        departureIndex = 0;
-        page++;
-    }
+    page++;
 
     auto departures = battery_power::loadDepartures();
     oeffi::DepartureRow rows[EINK_SLOTS_PER_PAGE];
-    size_t numPages = oeffi::departureRows(departures, page, departureIndex, rows,
-                                           EINK_SLOTS_PER_PAGE);
+    size_t numPages =
+        oeffi::departureRows(departures, page, rows, EINK_SLOTS_PER_PAGE);
     if (numPages > 0 && page >= numPages) {
         page = 0;
-        numPages = oeffi::departureRows(departures, page, departureIndex, rows,
-                                        EINK_SLOTS_PER_PAGE);
+        numPages =
+            oeffi::departureRows(departures, page, rows, EINK_SLOTS_PER_PAGE);
     }
 
     if (numPages == 0) {

@@ -15,21 +15,24 @@ constexpr int16_t TEXT_X = 4;
 constexpr int16_t LINE_BASELINE[4] = {61, 91, 121, 151};
 
 // Departure slots: EINK_SLOTS_PER_PAGE evenly spaced groups of two text
-// rows (line + minutes on top, destination below). Every field gets its own
-// partial-refresh window; the minutes cells of all slots additionally share
-// one x-range, so a single vertical strip repaints all minute changes.
+// rows (line + minutes on top, destination below). Line and destination get
+// per-slot partial-refresh windows; all minutes cells share one x-range, so
+// a single vertical strip repaints every minute change at once.
 constexpr int16_t TOP_BASELINE[EINK_SLOTS_PER_PAGE] = {21, 88, 154};
 constexpr int16_t BOTTOM_BASELINE[EINK_SLOTS_PER_PAGE] = {49, 116, 182};
 constexpr int16_t LINE_X = 4;
 constexpr int16_t DEST_X = 4;
 constexpr int16_t MINUTES_RIGHT_X = 196;
-// Left edge of the minutes strip; line/destination text is truncated so it
-// never reaches into the strip, keeping every field rect disjoint.
-constexpr int16_t MINUTES_STRIP_X = 150;
+// Left edge of the minutes strip; line text is truncated so it never
+// reaches into the strip. The minutes field holds "4 und 15"-style text
+// (up to ~13 glyphs at 10 px), so the strip spans the right ~2/3. The
+// destination row keeps the full width: its field band shares no y-range
+// with the minutes rows above it.
+constexpr int16_t MINUTES_STRIP_X = 64;
 constexpr int16_t FIELD_BAND_TOP_OFF = -18;  // field rect top = baseline - 18
 constexpr int16_t FIELD_BAND_H = 27;
-constexpr size_t LINE_CHARS = 14;
-constexpr size_t DEST_CHARS = 14;
+constexpr size_t LINE_CHARS = 6;
+constexpr size_t DEST_CHARS = 19;
 
 // Small 6px-cap footer strip below the third slot (y = 191..199): last
 // realtime refresh timestamp bottom-left, firmware version bottom-right.
@@ -46,11 +49,11 @@ constexpr int16_t FOOTER_LEFT_W = 104;  // multiple of 8 for SSD1681 alignment
 // the full-refresh waveform for the next render; slotsValid tracks whether
 // rendered.slots still matches what is on the panel (status screens
 // invalidate it).
-constexpr uint32_t RENDERED_MAGIC = 0x0EFF1D16;
+constexpr uint32_t RENDERED_MAGIC = 0x0EFF1D17;
 struct RenderedSlot {
     char line[16];
     char dest[24];
-    char minutes[8];
+    char minutes[24];  // "4 und 15" and friends
 };
 RTC_DATA_ATTR struct {
     uint32_t magic;
@@ -145,6 +148,9 @@ void refreshAll(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
     } while (eink.nextPage());
 }
 
+// One vertical strip repaints all minute changes. Destination text extends
+// into the strip's x-range, so it is redrawn too — the window clips it to
+// the tail that lives inside the strip.
 void refreshMinutesStrip(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
                          const RenderedSlot* slots) {
     eink.setPartialWindow(MINUTES_STRIP_X, 0, eink.width() - MINUTES_STRIP_X,
@@ -154,6 +160,7 @@ void refreshMinutesStrip(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
         eink.fillScreen(GxEPD_WHITE);
         for (int s = 0; s < EINK_SLOTS_PER_PAGE; s++) {
             drawField(eink, u8g2, 2, s, slots);
+            drawField(eink, u8g2, 1, s, slots);
         }
     } while (eink.nextPage());
 }
@@ -168,12 +175,13 @@ void refreshFooterLeft(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
     } while (eink.nextPage());
 }
 
-// field: 0 = line, 1 = destination (minutes use the strip instead)
+// field: 0 = line (top band, left of the minutes strip), 1 = destination
+// (bottom band, full width). Minutes use the strip instead.
 void refreshFieldRect(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2, int field,
                     int slot, const RenderedSlot* slots) {
     int16_t baseline = field == 0 ? TOP_BASELINE[slot] : BOTTOM_BASELINE[slot];
-    eink.setPartialWindow(0, baseline + FIELD_BAND_TOP_OFF, MINUTES_STRIP_X,
-                          FIELD_BAND_H);
+    int16_t w = field == 0 ? MINUTES_STRIP_X : eink.width();
+    eink.setPartialWindow(0, baseline + FIELD_BAND_TOP_OFF, w, FIELD_BAND_H);
     eink.firstPage();
     do {
         eink.fillScreen(GxEPD_WHITE);
@@ -276,11 +284,24 @@ void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count,
         truncateInto(rows[i].line, LINE_CHARS, next[i].line, sizeof(next[i].line));
         truncateInto(rows[i].destination, DEST_CHARS, next[i].dest,
                      sizeof(next[i].dest));
+        char first[8];
         if (rows[i].countdown <= 0) {
-            std::strcpy(next[i].minutes, "*");
+            std::strcpy(first, "*");
         } else {
-            std::snprintf(next[i].minutes, sizeof(next[i].minutes), "%d",
-                          rows[i].countdown);
+            std::snprintf(first, sizeof(first), "%d", rows[i].countdown);
+        }
+        if (rows[i].countdownNext >= 0) {
+            char second[8];
+            if (rows[i].countdownNext <= 0) {
+                std::strcpy(second, "*");
+            } else {
+                std::snprintf(second, sizeof(second), "%d",
+                              rows[i].countdownNext);
+            }
+            std::snprintf(next[i].minutes, sizeof(next[i].minutes),
+                          "%s und %s", first, second);
+        } else {
+            std::strncpy(next[i].minutes, first, sizeof(next[i].minutes) - 1);
         }
     }
 

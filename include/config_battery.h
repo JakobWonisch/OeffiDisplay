@@ -16,7 +16,7 @@ static constexpr int REED_CLOSED_LEVEL = 0;
 // departures without Wi-Fi; a slower adaptive fetch interval rides on top
 // (COARSE_REFRESH_INTERVAL_SEC vs configurable fine refresh interval in
 // config.h), tracked by accumulated slept time in RTC memory.
-static constexpr uint64_t WAKE_INTERVAL_US = 5ULL * 1000ULL * 1000ULL;    // 5 s
+static constexpr uint64_t WAKE_INTERVAL_US = 15ULL * 1000ULL * 1000ULL;   // 15 s
 
 // With zero departures to cycle there is nothing to repaint, so wakes drop
 // to this slower interval until a fetch finds something again.
