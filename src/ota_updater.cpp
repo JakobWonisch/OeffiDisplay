@@ -191,6 +191,7 @@ OtaCheckResult checkAndApply(Display& display, bool rebootOnSuccess) {
 
     if (!oeffi::isNewerVersion(FIRMWARE_VERSION, asset.tagName)) {
         Serial.printf("[ota] Up to date (latest: %s)\n", asset.tagName.c_str());
+        res.upToDate = true;
         res.message = "Aktuell (v" FIRMWARE_VERSION ")";
         return res;
     }
@@ -229,7 +230,7 @@ OtaCheckResult runInteractiveCheck(Display& display) {
     }
 
     OtaCheckResult res = checkAndApply(display, true);  // reboots on success
-    if (res.checked) {
+    if (res.upToDate) {
         std::string latestLine =
             res.latestTag.empty()
                 ? ""

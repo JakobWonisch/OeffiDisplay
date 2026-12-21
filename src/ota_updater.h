@@ -8,6 +8,7 @@ namespace ota_updater {
 
 struct OtaCheckResult {
     bool checked = false;
+    bool upToDate = false;
     bool updated = false;
     bool handoff = false;
     std::string latestTag;
