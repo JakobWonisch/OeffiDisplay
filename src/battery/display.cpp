@@ -352,6 +352,7 @@ void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count,
             do {
                 eink_.fillScreen(GxEPD_WHITE);
                 drawAllFields(eink_, u8g2_, rendered.slots);
+                drawFooter(u8g2_, rendered.footerLeft, true);
             } while (eink_.nextPageToPrevious());
         } else {
             rendered.pendingFull = 1;
