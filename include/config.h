@@ -11,7 +11,7 @@
 #endif
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "1.0.0"
+#define FIRMWARE_VERSION "0.0.0-dev"
 #endif
 
 #ifndef OTA_GITHUB_OWNER

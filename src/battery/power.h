@@ -29,9 +29,15 @@ struct RtcState {
     int64_t lastWakeUs;
     int64_t lastSleepUs;    // last requested deep-sleep interval
     int64_t estClockUs;     // local clock estimate: us since midnight, -1 = unset
+    int16_t estYear;        // local calendar date of estClockUs (0 = unset)
+    uint8_t estMonth;
+    uint8_t estDay;
     int64_t fullRefreshElapsedUs;  // us accumulated since the last full refresh
     int32_t lastOtaDayKey;         // localDayKey of last daily OTA check, -1 = none
     int64_t fetchElapsedUs;        // us accumulated since the last fetch attempt
+    int16_t lastRefreshYear;       // local calendar date of last fetch (0 = unset)
+    uint8_t lastRefreshMonth;
+    uint8_t lastRefreshDay;
     int32_t lastRefreshSecOfDay;   // local seconds since midnight of last fetch, -1 = unset
     RtcDeparture departures[CACHED_DEPARTURES_MAX];
     uint8_t departureCount;
@@ -71,14 +77,17 @@ std::vector<oeffi::Departure> loadDepartures();
 // seeds it after an NTP sync; begin() advances it by the slept interval each
 // wake so quiet time still works when POSIX time() loses track across deep
 // sleep. estMinutesOfDay() returns -1 until the first successful sync.
-void syncLocalClock(int minutesOfDay, int seconds);
+void syncLocalClock(int year, int month, int day, int minutesOfDay, int seconds);
 int estMinutesOfDay();
-bool estLocalTime(int& hour, int& minute, int& second);
+bool estLocalDateTime(int& year, int& month, int& day, int& hour, int& minute,
+                      int& second);
 
 // Local wall-clock timestamp of the last successful realtime departure fetch,
 // persisted across deep sleep for the e-ink footer.
-void recordRefreshTime(int hour, int minute, int second);
-bool lastRefreshTime(int& hour, int& minute, int& second);
+void recordRefreshTime(int year, int month, int day, int hour, int minute,
+                       int second);
+bool lastRefreshTime(int& year, int& month, int& day, int& hour, int& minute,
+                     int& second);
 
 // Row-display paging state surviving deep sleep (which page, and whether a
 // row shows the next or the one-after-next departure).

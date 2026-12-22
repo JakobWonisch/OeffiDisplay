@@ -9,6 +9,7 @@
 #include "ota_updater.h"
 #include "persistence.h"
 #include "realtime_client.h"
+#include "semver.h"
 
 namespace {
 
@@ -246,25 +247,28 @@ void loop() {
                 display.showFrame(lastFrame, starLeft);
             }
 
-            // Auto-pull OTA check: 15 s after boot, every 6 h, and daily at 03:00
-            int dayKey = oeffi_clock::localDayKey();
-            int minOfDay = oeffi_clock::minutesOfDay();
-            bool dueForInitial = !initialOtaDone && (now - wifiConnectedAtMs >= OTA_INITIAL_DELAY_MS);
-            bool dueForPeriodic = initialOtaDone && (now - lastOtaCheckMs >= OTA_CHECK_INTERVAL_MS);
-            bool dueForDaily =
-                oeffi::isDailyOtaDue(dayKey, minOfDay, OTA_DAILY_CHECK_MIN, lastDailyOtaDay);
-            if (dueForInitial || dueForPeriodic || dueForDaily) {
-                if (oeffi_clock::minutesOfDay() < 0) {
-                    oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
-                    dayKey = oeffi_clock::localDayKey();
-                    minOfDay = oeffi_clock::minutesOfDay();
+            // Auto-pull OTA check: 15 s after boot, every 6 h, and daily at 03:00.
+            // Skipped on dev builds (e.g. 0.0.0-dev); manual checks still work.
+            if (!oeffi::isDevVersion(FIRMWARE_VERSION)) {
+                int dayKey = oeffi_clock::localDayKey();
+                int minOfDay = oeffi_clock::minutesOfDay();
+                bool dueForInitial = !initialOtaDone && (now - wifiConnectedAtMs >= OTA_INITIAL_DELAY_MS);
+                bool dueForPeriodic = initialOtaDone && (now - lastOtaCheckMs >= OTA_CHECK_INTERVAL_MS);
+                bool dueForDaily =
+                    oeffi::isDailyOtaDue(dayKey, minOfDay, OTA_DAILY_CHECK_MIN, lastDailyOtaDay);
+                if (dueForInitial || dueForPeriodic || dueForDaily) {
+                    if (oeffi_clock::minutesOfDay() < 0) {
+                        oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
+                        dayKey = oeffi_clock::localDayKey();
+                        minOfDay = oeffi_clock::minutesOfDay();
+                    }
+                    initialOtaDone = true;
+                    lastOtaCheckMs = now;
+                    if (dayKey >= 0 && minOfDay >= OTA_DAILY_CHECK_MIN) {
+                        lastDailyOtaDay = dayKey;
+                    }
+                    ota_updater::checkAndApply(display);
                 }
-                initialOtaDone = true;
-                lastOtaCheckMs = now;
-                if (dayKey >= 0 && minOfDay >= OTA_DAILY_CHECK_MIN) {
-                    lastDailyOtaDay = dayKey;
-                }
-                ota_updater::checkAndApply(display);
             }
 
             delay(10);

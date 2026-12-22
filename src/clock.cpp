@@ -45,6 +45,23 @@ bool localTimeNow(int& hour, int& minute, int& second) {
     return true;
 }
 
+bool localDateTimeNow(int& year, int& month, int& day, int& hour, int& minute,
+                      int& second) {
+    if (time(nullptr) < MIN_VALID_EPOCH) {
+        return false;
+    }
+    time_t now = time(nullptr);
+    struct tm t;
+    localtime_r(&now, &t);
+    year = t.tm_year + 1900;
+    month = t.tm_mon + 1;
+    day = t.tm_mday;
+    hour = t.tm_hour;
+    minute = t.tm_min;
+    second = t.tm_sec;
+    return true;
+}
+
 void syncTime(uint32_t timeoutMs) {
     configTzTime(TZ_STRING, "pool.ntp.org", "time.cloudflare.com");
     uint32_t start = millis();

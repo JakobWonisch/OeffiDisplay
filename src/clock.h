@@ -17,6 +17,10 @@ int localDayKey();
 // Local wall time; false while the clock is not synced.
 bool localTimeNow(int& hour, int& minute, int& second);
 
+// Local wall date and time; false while the clock is not synced.
+bool localDateTimeNow(int& year, int& month, int& day, int& hour, int& minute,
+                      int& second);
+
 // Starts (or refreshes) the SNTP sync and waits up to timeoutMs for a valid
 // clock. timeoutMs == 0 returns immediately (sync continues in the
 // background — fine for an always-on device).
