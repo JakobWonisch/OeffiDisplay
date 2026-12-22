@@ -469,10 +469,27 @@ void test_semver_comparison() {
     TEST_ASSERT_TRUE(isNewerVersion("v1.9.9", "v2.0.0"));
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0-rc1", "1.0.0"));
     TEST_ASSERT_TRUE(isNewerVersion("0.0.0-dev", "v0.0.0"));
+    TEST_ASSERT_TRUE(isNewerVersion("0.0.0-dev", "v1.0.0"));
     TEST_ASSERT_FALSE(isNewerVersion("1.0.0", "1.0.0-rc1"));
     TEST_ASSERT_FALSE(isNewerVersion("1.0.0", "1.0.0"));
     TEST_ASSERT_FALSE(isNewerVersion("1.2.0", "v1.1.9"));
     TEST_ASSERT_FALSE(isNewerVersion("1.0.0", "not-a-version"));
+}
+
+void test_dev_version() {
+    TEST_ASSERT_TRUE(isDevVersion("0.0.0-dev"));
+    TEST_ASSERT_TRUE(isDevVersion("v0.0.0-dev"));
+    TEST_ASSERT_TRUE(isDevVersion("V0.0.0-dev"));
+    TEST_ASSERT_TRUE(isDevVersion("1.2.3-dev"));
+    TEST_ASSERT_TRUE(isDevVersion("0.0.0-dev.1"));
+    TEST_ASSERT_TRUE(isDevVersion("0.0.0-dev+abc123"));
+    TEST_ASSERT_FALSE(isDevVersion("1.0.0"));
+    TEST_ASSERT_FALSE(isDevVersion("v1.0.0"));
+    TEST_ASSERT_FALSE(isDevVersion("0.0.0"));
+    TEST_ASSERT_FALSE(isDevVersion("1.0.0-rc1"));
+    TEST_ASSERT_FALSE(isDevVersion("1.0.0-dev2"));
+    TEST_ASSERT_FALSE(isDevVersion("not-a-version"));
+    TEST_ASSERT_FALSE(isDevVersion(""));
 }
 
 void test_github_release_filter() {
@@ -516,6 +533,7 @@ int main() {
     RUN_TEST(test_select_refresh_interval);
     RUN_TEST(test_daily_ota_due);
     RUN_TEST(test_semver_comparison);
+    RUN_TEST(test_dev_version);
     RUN_TEST(test_github_release_filter);
     return UNITY_END();
 }
