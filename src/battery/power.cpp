@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "config.h"
+#include "display_state.h"
 #include "networking.h"
 
 namespace battery_power {
@@ -185,15 +186,15 @@ std::vector<oeffi::Departure> loadDepartures() {
     std::vector<oeffi::Departure> out;
     out.reserve(rtc.departureCount);
     for (size_t i = 0; i < rtc.departureCount; i++) {
-        int64_t remaining = rtc.departures[i].remainingUs;
-        if (remaining <= 0) {
+        int cd = oeffi::cachedCountdownMinutes(rtc.departures[i].remainingUs);
+        if (cd < 0) {
             continue;  // departed: the row moves on to the one after next
         }
         oeffi::Departure d;
         d.line = rtc.departures[i].line;
         d.direction = rtc.departures[i].direction;
         d.trip = rtc.departures[i].trip;
-        d.countdown = static_cast<int>((remaining + 59999999LL) / 60000000LL);
+        d.countdown = cd;
         out.push_back(std::move(d));
     }
     return out;
