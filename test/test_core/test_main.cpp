@@ -400,6 +400,36 @@ void test_departure_rows() {
     TEST_ASSERT_FALSE(rows[0].valid);
 }
 
+void test_format_departure_row_minutes() {
+    TEST_ASSERT_EQUAL_STRING("jetzt", formatDepartureRowMinutes(0, -1).c_str());
+    TEST_ASSERT_EQUAL_STRING("jetzt und 4", formatDepartureRowMinutes(0, 4).c_str());
+    TEST_ASSERT_EQUAL_STRING("jetzt und 15", formatDepartureRowMinutes(0, 15).c_str());
+    TEST_ASSERT_EQUAL_STRING("jetzt", formatDepartureRowMinutes(0, 0).c_str());
+    TEST_ASSERT_EQUAL_STRING("4", formatDepartureRowMinutes(4, -1).c_str());
+    TEST_ASSERT_EQUAL_STRING("4 und 15", formatDepartureRowMinutes(4, 15).c_str());
+}
+
+void test_cached_countdown_minutes() {
+    constexpr int64_t MIN = 60LL * 1000000LL;
+    constexpr int64_t SEC = 1000000LL;
+
+    // Fresh countdown == 0 stays active ("jetzt") for a full minute, then drops.
+    TEST_ASSERT_EQUAL(0, cachedCountdownMinutes(0));
+    TEST_ASSERT_EQUAL(0, cachedCountdownMinutes(-15 * SEC));
+    TEST_ASSERT_EQUAL(0, cachedCountdownMinutes(-45 * SEC));
+    TEST_ASSERT_EQUAL(0, cachedCountdownMinutes(-MIN + 1));
+    TEST_ASSERT_EQUAL(-1, cachedCountdownMinutes(-MIN));
+    TEST_ASSERT_EQUAL(-1, cachedCountdownMinutes(-75 * SEC));
+
+    // Positive countdowns tick down to 0 ("jetzt") before expiring.
+    TEST_ASSERT_EQUAL(4, cachedCountdownMinutes(4 * MIN));
+    TEST_ASSERT_EQUAL(4, cachedCountdownMinutes(4 * MIN - 15 * SEC));
+    TEST_ASSERT_EQUAL(3, cachedCountdownMinutes(3 * MIN));
+    TEST_ASSERT_EQUAL(1, cachedCountdownMinutes(1 * MIN));
+    TEST_ASSERT_EQUAL(1, cachedCountdownMinutes(15 * SEC));
+    TEST_ASSERT_EQUAL(1, cachedCountdownMinutes(1));
+}
+
 void test_quiet_time() {
     // Default window 01:00-05:00 (60-300).
     TEST_ASSERT_TRUE(isQuietTime(60, 60, 300));
@@ -529,6 +559,8 @@ int main() {
     RUN_TEST(test_display_mode_strings);
     RUN_TEST(test_display_state_one_line_mode);
     RUN_TEST(test_departure_rows);
+    RUN_TEST(test_format_departure_row_minutes);
+    RUN_TEST(test_cached_countdown_minutes);
     RUN_TEST(test_quiet_time);
     RUN_TEST(test_select_refresh_interval);
     RUN_TEST(test_daily_ota_due);

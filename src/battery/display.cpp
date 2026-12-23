@@ -5,6 +5,8 @@
 #include <driver/gpio.h>
 #include <esp_attr.h>
 
+#include "display_state.h"
+
 namespace {
 
 using Eink = GxEPD2_BW<GxEPD2_154_D67, GxEPD2_154_D67::HEIGHT>;
@@ -286,25 +288,10 @@ void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count,
         truncateInto(rows[i].line, LINE_CHARS, next[i].line, sizeof(next[i].line));
         truncateInto(rows[i].destination, DEST_CHARS, next[i].dest,
                      sizeof(next[i].dest));
-        char first[8];
-        if (rows[i].countdown <= 0) {
-            std::strcpy(first, "*");
-        } else {
-            std::snprintf(first, sizeof(first), "%d", rows[i].countdown);
-        }
-        if (rows[i].countdownNext >= 0) {
-            char second[8];
-            if (rows[i].countdownNext <= 0) {
-                std::strcpy(second, "*");
-            } else {
-                std::snprintf(second, sizeof(second), "%d",
-                              rows[i].countdownNext);
-            }
-            std::snprintf(next[i].minutes, sizeof(next[i].minutes),
-                          "%s und %s", first, second);
-        } else {
-            std::strncpy(next[i].minutes, first, sizeof(next[i].minutes) - 1);
-        }
+        std::string mins = oeffi::formatDepartureRowMinutes(
+            rows[i].countdown, rows[i].countdownNext);
+        std::strncpy(next[i].minutes, mins.c_str(), sizeof(next[i].minutes) - 1);
+        next[i].minutes[sizeof(next[i].minutes) - 1] = '\0';
     }
 
     char nextFooterLeft[sizeof(rendered.footerLeft)] = "";

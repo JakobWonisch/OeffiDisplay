@@ -192,4 +192,25 @@ size_t departureRows(const std::vector<Departure>& departures, size_t page,
     return numPages;
 }
 
+std::string formatDepartureRowMinutes(int countdown, int countdownNext) {
+    std::string first = countdown <= 0 ? "jetzt" : std::to_string(countdown);
+    if (countdownNext < 0 || (countdown <= 0 && countdownNext <= 0)) {
+        return first;
+    }
+    std::string second =
+        countdownNext <= 0 ? "jetzt" : std::to_string(countdownNext);
+    return first + " und " + second;
+}
+
+int cachedCountdownMinutes(int64_t remainingUs) {
+    constexpr int64_t MINUTE_US = 60LL * 1000000LL;
+    if (remainingUs <= -MINUTE_US) {
+        return -1;
+    }
+    if (remainingUs <= 0) {
+        return 0;
+    }
+    return static_cast<int>((remainingUs + MINUTE_US - 1) / MINUTE_US);
+}
+
 }  // namespace oeffi
