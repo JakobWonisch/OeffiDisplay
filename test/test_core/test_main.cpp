@@ -317,6 +317,20 @@ void test_display_mode_strings() {
     TEST_ASSERT_EQUAL_STRING("one_line", displayModeToString(DisplayMode::OneLine).c_str());
 }
 
+void test_parse_display_rotation() {
+    TEST_ASSERT_EQUAL_UINT8(0, parseDisplayRotation("0", 2));
+    TEST_ASSERT_EQUAL_UINT8(1, parseDisplayRotation("1", 0));
+    TEST_ASSERT_EQUAL_UINT8(2, parseDisplayRotation("2", 0));
+    TEST_ASSERT_EQUAL_UINT8(3, parseDisplayRotation("3", 0));
+    TEST_ASSERT_EQUAL_UINT8(1, parseDisplayRotation("90", 0));
+    TEST_ASSERT_EQUAL_UINT8(2, parseDisplayRotation("180", 0));
+    TEST_ASSERT_EQUAL_UINT8(3, parseDisplayRotation("270", 0));
+    TEST_ASSERT_EQUAL_UINT8(1, parseDisplayRotation("", 1));
+    TEST_ASSERT_EQUAL_UINT8(2, parseDisplayRotation("4", 2));
+    TEST_ASSERT_EQUAL_UINT8(3, parseDisplayRotation("garbage", 3));
+    TEST_ASSERT_EQUAL_UINT8(1, parseDisplayRotation("bad", 5));
+}
+
 void test_display_state_one_line_mode() {
     DisplayState state(16, 2);
     std::vector<Departure> deps = {
@@ -557,6 +571,7 @@ int main() {
     RUN_TEST(test_display_state_formatting_and_utf8);
     RUN_TEST(test_display_state_pagination);
     RUN_TEST(test_display_mode_strings);
+    RUN_TEST(test_parse_display_rotation);
     RUN_TEST(test_display_state_one_line_mode);
     RUN_TEST(test_departure_rows);
     RUN_TEST(test_format_departure_row_minutes);

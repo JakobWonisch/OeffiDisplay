@@ -25,23 +25,28 @@ AdminServer adminServer;
 // hard cap is reached. Returns true when an OTA check hand-off was requested.
 bool runSetupPortal() {
     bool otaRequested = false;
+    uint32_t lastDrawMs = 0;
     networking::startHotspot();
-    adminServer.begin([&otaRequested]() -> ota_updater::OtaCheckResult {
-        ota_updater::OtaCheckResult r;
-        String ssid, pass;
-        if (!persistence::loadWifiCredentials(ssid, pass)) {
-            r.message = "Kein WLAN gespeichert";
+    adminServer.begin(
+        [&otaRequested]() -> ota_updater::OtaCheckResult {
+            ota_updater::OtaCheckResult r;
+            String ssid, pass;
+            if (!persistence::loadWifiCredentials(ssid, pass)) {
+                r.message = "Kein WLAN gespeichert";
+                return r;
+            }
+            otaRequested = true;
+            r.handoff = true;
+            r.message = "Prüfe Update über WLAN – Status am Display";
             return r;
-        }
-        otaRequested = true;
-        r.handoff = true;
-        r.message = "Prüfe Update über WLAN – Status am Display";
-        return r;
-    });
+        },
+        [&lastDrawMs](uint8_t rot) {
+            display.setRotation(rot);
+            lastDrawMs = 0;
+        });
     display.showWifiSetup(AP_UPTIME_AFTER_BOOT_MS / 1000, false);
 
     uint32_t start = millis();
-    uint32_t lastDrawMs = 0;
     while (true) {
         adminServer.handleClient();
         uint32_t now = millis();
@@ -76,24 +81,30 @@ bool runSetupPortal() {
 void runLanSetupPortal() {
     networking::startMdns();
     String ipStr = WiFi.localIP().toString();
-    adminServer.begin([]() -> ota_updater::OtaCheckResult {
-        oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
-        int minOfDay = oeffi_clock::minutesOfDay();
-        if (minOfDay < 0) {
-            ota_updater::OtaCheckResult r;
-            r.message = "Zeit-Sync fehlgeschlagen";
-            return r;
-        }
-        if (minOfDay >= OTA_DAILY_CHECK_MIN) {
-            battery_power::noteOtaCheck(oeffi_clock::localDayKey());
-        }
-        return ota_updater::checkAndApply(display, false);
-    });
+    uint32_t lastDrawMs = 0;
+    bool drewKeepOpen = false;
+    adminServer.begin(
+        []() -> ota_updater::OtaCheckResult {
+            oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
+            int minOfDay = oeffi_clock::minutesOfDay();
+            if (minOfDay < 0) {
+                ota_updater::OtaCheckResult r;
+                r.message = "Zeit-Sync fehlgeschlagen";
+                return r;
+            }
+            if (minOfDay >= OTA_DAILY_CHECK_MIN) {
+                battery_power::noteOtaCheck(oeffi_clock::localDayKey());
+            }
+            return ota_updater::checkAndApply(display, false);
+        },
+        [&lastDrawMs, &drewKeepOpen](uint8_t rot) {
+            display.setRotation(rot);
+            lastDrawMs = 0;
+            drewKeepOpen = false;
+        });
     display.showLanSetup(ipStr.c_str(), AP_UPTIME_AFTER_BOOT_MS / 1000, false);
 
     uint32_t start = millis();
-    uint32_t lastDrawMs = 0;
-    bool drewKeepOpen = false;
     while (true) {
         adminServer.handleClient();
         uint32_t now = millis();

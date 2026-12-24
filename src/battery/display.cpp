@@ -6,6 +6,7 @@
 #include <esp_attr.h>
 
 #include "display_state.h"
+#include "persistence.h"
 
 namespace {
 
@@ -213,7 +214,7 @@ void Display::begin(bool initial) {
     // initial=false resumes after hibernate(): the panel's RAM and the image
     // on screen survived deep sleep, so nothing is cleared or redrawn.
     eink_.init(115200, initial);
-    eink_.setRotation(EINK_ROTATION);
+    eink_.setRotation(persistence::loadDisplayRotation() & 3);
     u8g2_.begin(eink_);
     u8g2_.setFontMode(1);
     u8g2_.setFontDirection(0);
@@ -224,6 +225,16 @@ void Display::begin(bool initial) {
     ensureRenderedInit();
     if (initial) {
         showLines("Öffi Display", "v" FIRMWARE_VERSION);
+    }
+}
+
+void Display::setRotation(uint8_t rotation) {
+    uint8_t r = rotation & 3;
+    if (eink_.getRotation() != r) {
+        eink_.setRotation(r);
+        ensureRenderedInit();
+        rendered.pendingFull = 1;
+        rendered.slotsValid = 0;
     }
 }
 

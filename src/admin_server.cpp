@@ -27,8 +27,10 @@ int parseHm(const String& hm, int fallback) {
 
 }  // namespace
 
-void AdminServer::begin(OtaTriggerCallback onOtaCheck) {
+void AdminServer::begin(OtaTriggerCallback onOtaCheck,
+                        RotationChangeCallback onRotationChange) {
     onOtaCheck_ = std::move(onOtaCheck);
+    onRotationChange_ = std::move(onRotationChange);
 
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
     server_.on("/", HTTP_POST, [this]() { handleRoot(); });
@@ -36,6 +38,7 @@ void AdminServer::begin(OtaTriggerCallback onOtaCheck) {
     server_.on("/start", HTTP_GET, [this]() { handleStart(); });
     server_.on("/quiet", HTTP_GET, [this]() { handleQuiet(); });
     server_.on("/refresh", HTTP_GET, [this]() { handleRefresh(); });
+    server_.on("/rotation", HTTP_GET, [this]() { handleRotation(); });
     server_.on("/auth", HTTP_GET, [this]() { handleAuth(); });
     server_.on("/ota/status", HTTP_GET, [this]() { handleOtaStatus(); });
     server_.on("/ota/check", HTTP_POST, [this]() { handleOtaCheck(); });
@@ -91,6 +94,19 @@ void AdminServer::handleRoot() {
         persistence::saveDisplayMode(displayMode);
         Serial.printf("[http] Saved display mode '%s'\n",
                       oeffi::displayModeToString(displayMode).c_str());
+    }
+
+    if (server_.hasArg("displayRotation")) {
+        uint8_t fallback = persistence::loadDisplayRotation();
+        uint8_t rotation = oeffi::parseDisplayRotation(
+            std::string(server_.arg("displayRotation").c_str()), fallback);
+        persistence::saveDisplayRotation(rotation);
+        Serial.printf("[http] Saved display rotation %u (%u deg)\n",
+                      static_cast<unsigned>(rotation),
+                      static_cast<unsigned>(rotation) * 90U);
+        if (onRotationChange_) {
+            onRotationChange_(rotation);
+        }
     }
 
     if (server_.hasArg("quietStart") || server_.hasArg("quietEnd") ||
@@ -201,6 +217,17 @@ void AdminServer::handleRefresh() {
     }
     JsonDocument doc;
     doc["fineInterval"] = persistence::loadFineRefreshSec();
+    String out;
+    serializeJson(doc, out);
+    server_.send(200, "application/json; charset=utf-8", out);
+}
+
+void AdminServer::handleRotation() {
+    if (!requireAuth()) {
+        return;
+    }
+    JsonDocument doc;
+    doc["rotation"] = persistence::loadDisplayRotation();
     String out;
     serializeJson(doc, out);
     server_.send(200, "application/json; charset=utf-8", out);

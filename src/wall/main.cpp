@@ -128,6 +128,14 @@ void setup() {
             lastDailyOtaDay = dayKey;
         }
         return ota_updater::checkAndApply(display, false);
+    },
+    [](uint8_t rot) {
+        display.setRotation(rot);
+        if (mode == AppMode::RUNNING && lastFrameValid) {
+            display.showFrame(lastFrame, starLeft);
+        } else if (mode == AppMode::AP_SETUP) {
+            lastApDrawMs = 0;
+        }
     });
 
     apStartMs = millis();

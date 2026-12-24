@@ -12,6 +12,7 @@ constexpr const char* KEY_STOPS = "stops";
 constexpr const char* KEY_WIFI_SSID = "wifi_ssid";
 constexpr const char* KEY_WIFI_PASS = "wifi_pass";
 constexpr const char* KEY_DISPLAY_MODE = "disp_mode";
+constexpr const char* KEY_DISPLAY_ROTATION = "disp_rot";
 constexpr const char* KEY_QUIET_START = "qt_start";
 constexpr const char* KEY_QUIET_END = "qt_end";
 constexpr const char* KEY_QUIET_INTERVAL = "qt_int";
@@ -85,6 +86,25 @@ void saveDisplayMode(oeffi::DisplayMode mode) {
         return;
     }
     prefs.putString(KEY_DISPLAY_MODE, oeffi::displayModeToString(mode).c_str());
+    prefs.end();
+}
+
+uint8_t loadDisplayRotation() {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, true)) {
+        return DEFAULT_DISPLAY_ROTATION;
+    }
+    uint8_t rot = prefs.getUChar(KEY_DISPLAY_ROTATION, DEFAULT_DISPLAY_ROTATION);
+    prefs.end();
+    return rot <= 3 ? rot : DEFAULT_DISPLAY_ROTATION;
+}
+
+void saveDisplayRotation(uint8_t rotation) {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, false)) {
+        return;
+    }
+    prefs.putUChar(KEY_DISPLAY_ROTATION, rotation & 3);
     prefs.end();
 }
 

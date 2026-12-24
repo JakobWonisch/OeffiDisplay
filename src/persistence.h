@@ -18,6 +18,9 @@ void saveWifiCredentials(const String& ssid, const String& password);
 oeffi::DisplayMode loadDisplayMode();
 void saveDisplayMode(oeffi::DisplayMode mode);
 
+uint8_t loadDisplayRotation();
+void saveDisplayRotation(uint8_t rotation);
+
 oeffi::QuietTime loadQuietTime();
 void saveQuietTime(const oeffi::QuietTime& quiet);
 

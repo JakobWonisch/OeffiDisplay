@@ -20,6 +20,7 @@ class Display {
     // variant a non-initial begin() resumes the panel without clearing the
     // retained image. Ignored on the OLED variant.
     void begin(bool initial = true);
+    void setRotation(uint8_t rotation);
     void showLines(const char* l0, const char* l1 = "", const char* l2 = "", const char* l3 = "");
     // starLeft renders a departing-now marker as "* " instead of " *"
     // (animation phase; ignored on the e-ink variant).

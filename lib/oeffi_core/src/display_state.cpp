@@ -55,6 +55,14 @@ std::string displayModeToString(DisplayMode mode) {
     }
 }
 
+uint8_t parseDisplayRotation(const std::string& s, uint8_t fallback) {
+    if (s == "0") return 0;
+    if (s == "1" || s == "90") return 1;
+    if (s == "2" || s == "180") return 2;
+    if (s == "3" || s == "270") return 3;
+    return fallback & 3;
+}
+
 DisplayState::DisplayState(size_t displayChars, size_t maxDepartures)
     : displayChars_(displayChars), maxDepartures_(maxDepartures) {}
 
