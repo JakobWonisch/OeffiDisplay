@@ -5,6 +5,10 @@
 
 // Wall-powered variant: ESP32 (esp32dev) + SH1106 OLED over I2C.
 
+// Variant identifier exposed by the admin API (/ota/status) so the config
+// page can hide controls this variant does not support.
+static constexpr const char* VARIANT_NAME = "wall";
+
 // Hardware pins (ESP32 default I2C)
 static constexpr uint8_t I2C_SDA_PIN = 21;
 static constexpr uint8_t I2C_SCL_PIN = 22;
@@ -17,8 +21,8 @@ static constexpr uint32_t I2C_FREQ_HZ = 400000;
 // Realtime polling cadence
 static constexpr uint32_t REALTIME_INTERVAL_MS = 5000;
 
-// Departing-now marker animation: the trailing '*' wiggles between
-// " *" and "* " at this cadence.
+// Departing-now marker animation: the '*' wiggles between " *" and "* "
+// at this cadence (also inside " * und x" countdown pairs).
 static constexpr uint32_t DEPARTING_STAR_ANIM_MS = 1000;
 
 // Auto-pull OTA settings (GitHub Releases)

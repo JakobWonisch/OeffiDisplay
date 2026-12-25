@@ -6,6 +6,10 @@
 // Deep-sleeps between wake cycles; a reed switch on an RTC-capable GPIO
 // wakes the device and triggers the Wi-Fi setup portal.
 
+// Variant identifier exposed by the admin API (/ota/status) so the config
+// page can hide controls this variant does not support.
+static constexpr const char* VARIANT_NAME = "battery";
+
 // Reed switch wired to GND on an RTC-capable pin (GPIO0-5 on ESP32-C3;
 // GPIO3 = XIAO D1). A closed switch reads LOW and wakes from deep sleep.
 // NOTE: must stay on GPIO0-5 for deep-sleep GPIO wakeup; keep it off SPI/e-ink pins.

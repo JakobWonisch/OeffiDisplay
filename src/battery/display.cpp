@@ -263,7 +263,7 @@ void Display::showLines(const char* l0, const char* l1, const char* l2,
 
 void Display::showFrame(const oeffi::DisplayFrame& frame, bool /*starLeft*/) {
     if (frame.noDepartures) {
-        showLines("No departures", "available");
+        showLines("Keine", "Abfahrten");
         return;
     }
     const char* l0 = frame.slots[0].visible ? frame.slots[0].topLine.c_str() : "";

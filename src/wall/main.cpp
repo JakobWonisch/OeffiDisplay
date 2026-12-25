@@ -233,7 +233,7 @@ void loop() {
                         lastFrameValid = false;
                         std::string truncErr =
                             oeffi::utf8Truncate(error, DISPLAY_CHARACTERS);
-                        display.showLines("Loading failed", truncErr.c_str());
+                        display.showLines("WLAN Fehler", truncErr.c_str());
                     }
                 }
             }

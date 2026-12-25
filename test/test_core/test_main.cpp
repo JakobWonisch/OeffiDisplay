@@ -311,10 +311,12 @@ void test_display_state_pagination() {
 void test_display_mode_strings() {
     TEST_ASSERT_TRUE(displayModeFromString("two_lines") == DisplayMode::TwoLines);
     TEST_ASSERT_TRUE(displayModeFromString("one_line") == DisplayMode::OneLine);
+    TEST_ASSERT_TRUE(displayModeFromString("two_lines_all") == DisplayMode::TwoLinesAllDepartures);
     TEST_ASSERT_TRUE(displayModeFromString("") == DisplayMode::TwoLines);
     TEST_ASSERT_TRUE(displayModeFromString("garbage") == DisplayMode::TwoLines);
     TEST_ASSERT_EQUAL_STRING("two_lines", displayModeToString(DisplayMode::TwoLines).c_str());
     TEST_ASSERT_EQUAL_STRING("one_line", displayModeToString(DisplayMode::OneLine).c_str());
+    TEST_ASSERT_EQUAL_STRING("two_lines_all", displayModeToString(DisplayMode::TwoLinesAllDepartures).c_str());
 }
 
 void test_display_state_one_line_mode() {
@@ -354,6 +356,49 @@ void test_display_state_one_line_mode() {
     auto f4 = state.update(deps, DisplayMode::TwoLines);
     TEST_ASSERT_EQUAL_STRING("10A            2", f4.slots[0].topLine.c_str());
     TEST_ASSERT_EQUAL_STRING("U4             1", f4.slots[1].topLine.c_str());
+}
+
+void test_display_state_all_departures_mode() {
+    DisplayState state(16, 2);
+    std::vector<Departure> deps = {
+        {"10A", "Dest A", "H", 2},
+        {"10A", "Dest A", "H", 9},
+        {"U4", "Heiligenstadt", "H", 1},
+        {"U6", "Floridsdorf", "H", 4},
+    };
+
+    // Page 0: 10A shows both departures as "2 und 9"; U4 has only one.
+    auto f0 = state.update(deps, DisplayMode::TwoLinesAllDepartures);
+    TEST_ASSERT_FALSE(f0.noDepartures);
+    TEST_ASSERT_TRUE(f0.slots[0].visible);
+    TEST_ASSERT_TRUE(f0.slots[1].visible);
+    TEST_ASSERT_EQUAL_STRING("10A      2 und 9", f0.slots[0].topLine.c_str());
+    TEST_ASSERT_EQUAL_STRING("Dest A", f0.slots[0].bottomLine.c_str());
+    TEST_ASSERT_EQUAL_STRING("U4             1", f0.slots[1].topLine.c_str());
+
+    // Page 1: U6 alone, second slot stays empty.
+    auto f1 = state.update(deps, DisplayMode::TwoLinesAllDepartures);
+    TEST_ASSERT_TRUE(f1.slots[0].visible);
+    TEST_ASSERT_FALSE(f1.slots[1].visible);
+    TEST_ASSERT_EQUAL_STRING("U6             4", f1.slots[0].topLine.c_str());
+
+    // Wraps back to page 0.
+    auto f2 = state.update(deps, DisplayMode::TwoLinesAllDepartures);
+    TEST_ASSERT_EQUAL_STRING("10A      2 und 9", f2.slots[0].topLine.c_str());
+}
+
+void test_display_state_all_departures_departing_now() {
+    // A departing-now first countdown renders as " * und x"; the marker
+    // keeps a spare column in front so the wall '*' wiggle has room.
+    DisplayState state(16, 2);
+    std::vector<Departure> deps = {
+        {"U4", "Heiligenstadt", "H", 0},
+        {"U4", "Heiligenstadt", "H", 7},
+    };
+
+    auto f = state.update(deps, DisplayMode::TwoLinesAllDepartures);
+    TEST_ASSERT_TRUE(f.slots[0].departingNow);
+    TEST_ASSERT_EQUAL_STRING("U4       * und 7", f.slots[0].topLine.c_str());
 }
 
 void test_departure_rows() {
@@ -511,6 +556,8 @@ int main() {
     RUN_TEST(test_display_state_pagination);
     RUN_TEST(test_display_mode_strings);
     RUN_TEST(test_display_state_one_line_mode);
+    RUN_TEST(test_display_state_all_departures_mode);
+    RUN_TEST(test_display_state_all_departures_departing_now);
     RUN_TEST(test_departure_rows);
     RUN_TEST(test_quiet_time);
     RUN_TEST(test_select_refresh_interval);

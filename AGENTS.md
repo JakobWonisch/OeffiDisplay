@@ -32,16 +32,19 @@ variants implement (`src/<variant>/display.cpp`).
   reachable at `http://oeffi.local` (mDNS) once on wifi. Routes: `/` (GET+POST, admin page;
   applies `?stops=`, `?displayMode=`, `?quietStart=`/`quietEnd=`/`quietInterval=`,
   `wifiName=`/`wifiPassword=` args), `/stops` (gzipped stop catalogue JSON), `/start`,
-  `/quiet` (quiet-time JSON), `/ota/status`, `/ota/check` (POST), `/auth` (enable/set the
-  admin password). Once a password is configured (`auth_en`/`auth_pw`), all routes require
-  HTTP basic auth.
+  `/quiet` (quiet-time JSON), `/ota/status` (version + repo + `variant`), `/ota/check` (POST),
+  `/auth` (enable/set the admin password). Once a password is configured
+  (`auth_en`/`auth_pw`), all routes require HTTP basic auth. Admin page sections tagged
+  `data-variant="wall|battery"` are hidden when they don't match `VARIANT_NAME`
+  (per-variant config header), so variant-specific controls stay off the wrong device.
 - `src/networking.cpp`, `src/realtime_client.cpp`, `src/persistence.cpp`, `src/ota_updater.cpp`,
   `src/clock.cpp`: shared (Preferences/NVS keys `stops`, `wifi_ssid`/`wifi_pass`, `disp_mode`,
   `qt_start`/`qt_end`/`qt_int`, `fine_ref`, `auth_en`/`auth_pw`; `clock.cpp` wraps
   `configTzTime` with the `TZ_STRING` rule for
   Europe/Vienna — quiet time and OTA TLS both need real local time).
-- `lib/oeffi_core/`: platform-independent logic — `display_state.cpp` (paging: two-lines and
-  one-line modes for the stateful `DisplayState`, plus stateless `departureRows()` for the
+- `lib/oeffi_core/`: platform-independent logic — `display_state.cpp` (paging: two-lines,
+  one-line, and two-lines-all-departures ("x und y" countdown pairs) modes for the stateful
+  `DisplayState`, plus stateless `departureRows()` for the
   RTC-driven e-ink paging — each row carries `countdown` + `countdownNext`), `wiener_linien_parser.cpp` (DIVA matching + departure extraction),
   `stop_parser.cpp` (stop query/JSON), `semver.cpp` (OTA version compare),
   `quiet_time.cpp` (`isQuietTime` wrap-around window check, `isDailyOtaDue` once-per-day

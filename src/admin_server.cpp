@@ -228,6 +228,7 @@ void AdminServer::handleOtaStatus() {
     JsonDocument doc;
     doc["version"] = FIRMWARE_VERSION;
     doc["repo"] = OTA_GITHUB_OWNER "/" OTA_GITHUB_REPO;
+    doc["variant"] = VARIANT_NAME;
     String out;
     serializeJson(doc, out);
     server_.send(200, "application/json; charset=utf-8", out);

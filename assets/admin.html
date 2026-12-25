@@ -265,6 +265,16 @@
             } catch (_) {}
 
             try {
+                const statusResponse = await fetch("/ota/status");
+                const status = await statusResponse.json();
+                // Sections tagged data-variant only apply to one hardware
+                // variant; hide the ones this device does not support.
+                document.querySelectorAll("[data-variant]").forEach(el => {
+                    el.style.display = el.dataset.variant === status.variant ? "" : "none";
+                });
+            } catch (_) {}
+
+            try {
                 const authResponse = await fetch("/auth");
                 const auth = await authResponse.json();
                 document.getElementById("adminAuthEnabled").checked = Boolean(auth.enabled);
@@ -529,7 +539,7 @@
             <li class="template station" id="template-station">
                 <div class="header">
                     <span class="name"></span>
-                    <button class="remove">Remove</button>
+                    <button class="remove">Entfernen</button>
                 </div>
                 <div class="directions">
                 </div>
@@ -546,20 +556,21 @@
                 <select placeholder="Station" id="station-picker">
                 </select>
                 
-                <button type="button" class="add" id="add-station" disabled>Add station</button>
+                <button type="button" class="add" id="add-station" disabled>Station hinzufügen</button>
             </div>
             
             <button type="button" class="update" id="update-stations">Update</button>
         </div>
 
-        <div class="section">
-            <h2>Display Mode</h2>
+        <div class="section" data-variant="wall">
+            <h2>Anzeigemodus</h2>
             <form method="GET">
-                <label for="displayMode">Mode:</label>
+                <label for="displayMode">Modus:</label>
                 <br>
                 <select id="displayMode" name="displayMode">
-                    <option value="two_lines">Two lines per page</option>
-                    <option value="one_line">One line per page</option>
+                    <option value="two_lines">Zwei Linien pro Seite</option>
+                    <option value="one_line">Eine Linie pro Seite</option>
+                    <option value="two_lines_all">Zwei Linien, alle Abfahrten pro Seite</option>
                 </select>
                 <br>
                 <button type="submit" class="update">Update</button>
@@ -585,7 +596,7 @@
             </form>
         </div>
 
-        <div class="section">
+        <div class="section" data-variant="battery">
             <h2>Aktualisierungsintervall (Akku)</h2>
             <form method="GET">
                 <label for="fineRefreshInterval">Feines Intervall bei Abfahrt &le; 2 Min (Sekunden, sonst 60s):</label>
@@ -613,13 +624,13 @@
         </div>
 
         <div class="section">
-            <h2>Wifi</h2>
+            <h2>WLAN</h2>
             <form method="POST" action="/">
                 <label for="wifiName">Name:</label>
                 <br>
                 <input id="wifiName" type="text" name="wifiName">
                 <br>
-                <label for="wifiPassword">Password:</label>
+                <label for="wifiPassword">Passwort:</label>
                 <br>
                 <input id="wifiPassword" type="password" name="wifiPassword">
                 <br>

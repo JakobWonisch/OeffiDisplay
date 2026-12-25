@@ -40,7 +40,8 @@ struct DisplayFrame {
 // One departure rendered as three independent fields (the e-ink draws
 // line | destination | minutes in separate partial-refresh windows).
 // countdownNext is the departure after next for the same line (-1 = none);
-// displays render the minutes field as e.g. "4 und 15".
+// displays render the minutes field as e.g. "4 und 15" (a countdown <= 0
+// renders as "*").
 struct DepartureRow {
     std::string line;
     std::string destination;
@@ -52,6 +53,9 @@ struct DepartureRow {
 enum class DisplayMode {
     TwoLines,  // two different lines per page (default)
     OneLine,   // one line per page, showing its next two departures
+    // Two lines per page like TwoLines, but each line shows both upcoming
+    // departures at once ("4 und 15" — the e-ink row style).
+    TwoLinesAllDepartures,
 };
 
 DisplayMode displayModeFromString(const std::string& s);

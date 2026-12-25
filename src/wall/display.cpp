@@ -28,7 +28,7 @@ void Display::showLines(const char* l0, const char* l1, const char* l2, const ch
 
 void Display::showFrame(const oeffi::DisplayFrame& frame, bool starLeft) {
     if (frame.noDepartures) {
-        showLines("No departures", "available");
+        showLines("Keine", "Abfahrten");
         return;
     }
     std::string top[2];
@@ -39,11 +39,14 @@ void Display::showFrame(const oeffi::DisplayFrame& frame, bool starLeft) {
             continue;
         }
         top[i] = slot.topLine;
-        // Departing-now marker wiggle: " *" <-> "* " (the marker always ends
-        // with " *", so swapping the last two bytes is UTF-8-safe).
-        if (starLeft && slot.departingNow && top[i].size() >= 2 &&
-            top[i].back() == '*') {
-            std::swap(top[i][top[i].size() - 2], top[i][top[i].size() - 1]);
+        // Departing-now marker wiggle: " *" <-> "* " — the first '*' swaps
+        // with the space in front of it (also inside " * und x" pairs).
+        if (starLeft && slot.departingNow) {
+            size_t star = top[i].find('*');
+            if (star != std::string::npos && star > 0 &&
+                top[i][star - 1] == ' ') {
+                std::swap(top[i][star - 1], top[i][star]);
+            }
         }
         lines[i * 2] = top[i].c_str();
         lines[i * 2 + 1] = slot.bottomLine.c_str();
