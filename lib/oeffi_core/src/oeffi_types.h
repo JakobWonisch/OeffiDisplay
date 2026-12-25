@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,10 @@ enum class DisplayMode {
 
 DisplayMode displayModeFromString(const std::string& s);
 std::string displayModeToString(DisplayMode mode);
+
+// Parses a screen rotation ("0".."3" or "90"/"180"/"270") into 0..3
+// (0/90/180/270 deg). Invalid values return `fallback & 3`.
+uint8_t parseDisplayRotation(const std::string& s, uint8_t fallback);
 
 // Quiet time: a daily window during which the device only wakes/polls every
 // intervalMin minutes instead of its normal cadence. Defaults: 01:00-05:00.

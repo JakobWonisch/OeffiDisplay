@@ -139,6 +139,8 @@ seeded by `syncLocalClock` after each NTP sync) when POSIX `time()` is unsynced 
 - OTA assets: releases attach `firmware-wall.bin`, `firmware-battery.bin`, and `firmware.bin`
   (wall copy kept for pre-split devices still looking for that name). Each env sets
   `OTA_ASSET_NAME` accordingly.
+- NEVER move or delete a pushed `v*` tag — releases are tag-triggered and a taken version
+  number is final. If the wrong commit got tagged, leave it and tag the next version.
 - `[common]` in platformio.ini holds flags shared by the ESP envs; keep Arduino settings out of
   `[env]` so `env:native` stays clean.
 

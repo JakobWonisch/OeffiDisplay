@@ -8,14 +8,36 @@
 #include <cstring>
 
 #include "config.h"
+#include "display_state.h"
 #include "networking.h"
 
 namespace battery_power {
 namespace {
 
-constexpr uint32_t RTC_MAGIC = 0x0EFF1008;
+constexpr uint32_t RTC_MAGIC = 0x0EFF1009;
 constexpr int64_t DAY_US = 86400LL * 1000000LL;
 RTC_DATA_ATTR RtcState rtc;
+
+void advanceLocalDate(int16_t& year, uint8_t& month, uint8_t& day) {
+    static constexpr uint8_t DAYS_IN_MONTH[12] = {
+        31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    bool leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    uint8_t maxDay = (month >= 1 && month <= 12) ? DAYS_IN_MONTH[month - 1] : 31;
+    if (month == 2 && leap) {
+        maxDay = 29;
+    }
+    if (day < maxDay) {
+        day++;
+        return;
+    }
+    day = 1;
+    if (month < 12) {
+        month++;
+        return;
+    }
+    month = 1;
+    year++;
+}
 
 void storeWifiParams() {
     uint8_t* bssid = WiFi.BSSID();
@@ -64,6 +86,9 @@ void begin() {
             rtc.estClockUs += elapsedUs;
             while (rtc.estClockUs >= DAY_US) {
                 rtc.estClockUs -= DAY_US;
+                if (rtc.estYear > 0) {
+                    advanceLocalDate(rtc.estYear, rtc.estMonth, rtc.estDay);
+                }
             }
         }
         Serial.printf("[wake] elapsed=%lldms fetchElapsed=%lldms\n",
@@ -161,21 +186,25 @@ std::vector<oeffi::Departure> loadDepartures() {
     std::vector<oeffi::Departure> out;
     out.reserve(rtc.departureCount);
     for (size_t i = 0; i < rtc.departureCount; i++) {
-        int64_t remaining = rtc.departures[i].remainingUs;
-        if (remaining <= 0) {
+        int cd = oeffi::cachedCountdownMinutes(rtc.departures[i].remainingUs);
+        if (cd < 0) {
             continue;  // departed: the row moves on to the one after next
         }
         oeffi::Departure d;
         d.line = rtc.departures[i].line;
         d.direction = rtc.departures[i].direction;
         d.trip = rtc.departures[i].trip;
-        d.countdown = static_cast<int>((remaining + 59999999LL) / 60000000LL);
+        d.countdown = cd;
         out.push_back(std::move(d));
     }
     return out;
 }
 
-void syncLocalClock(int minutesOfDay, int seconds) {
+void syncLocalClock(int year, int month, int day, int minutesOfDay,
+                    int seconds) {
+    rtc.estYear = static_cast<int16_t>(year);
+    rtc.estMonth = static_cast<uint8_t>(month);
+    rtc.estDay = static_cast<uint8_t>(day);
     rtc.estClockUs =
         (static_cast<int64_t>(minutesOfDay) * 60LL + seconds) * 1000000LL;
 }
@@ -187,10 +216,14 @@ int estMinutesOfDay() {
     return static_cast<int>(rtc.estClockUs / 60000000LL);
 }
 
-bool estLocalTime(int& hour, int& minute, int& second) {
-    if (rtc.estClockUs < 0) {
+bool estLocalDateTime(int& year, int& month, int& day, int& hour, int& minute,
+                      int& second) {
+    if (rtc.estClockUs < 0 || rtc.estYear <= 0) {
         return false;
     }
+    year = rtc.estYear;
+    month = rtc.estMonth;
+    day = rtc.estDay;
     int totalSec = static_cast<int>((rtc.estClockUs / 1000000LL) % 86400LL);
     hour = totalSec / 3600;
     minute = (totalSec % 3600) / 60;
@@ -198,14 +231,22 @@ bool estLocalTime(int& hour, int& minute, int& second) {
     return true;
 }
 
-void recordRefreshTime(int hour, int minute, int second) {
+void recordRefreshTime(int year, int month, int day, int hour, int minute,
+                       int second) {
+    rtc.lastRefreshYear = static_cast<int16_t>(year);
+    rtc.lastRefreshMonth = static_cast<uint8_t>(month);
+    rtc.lastRefreshDay = static_cast<uint8_t>(day);
     rtc.lastRefreshSecOfDay = hour * 3600 + minute * 60 + second;
 }
 
-bool lastRefreshTime(int& hour, int& minute, int& second) {
-    if (rtc.lastRefreshSecOfDay < 0) {
+bool lastRefreshTime(int& year, int& month, int& day, int& hour, int& minute,
+                     int& second) {
+    if (rtc.lastRefreshSecOfDay < 0 || rtc.lastRefreshYear <= 0) {
         return false;
     }
+    year = rtc.lastRefreshYear;
+    month = rtc.lastRefreshMonth;
+    day = rtc.lastRefreshDay;
     hour = rtc.lastRefreshSecOfDay / 3600;
     minute = (rtc.lastRefreshSecOfDay % 3600) / 60;
     second = rtc.lastRefreshSecOfDay % 60;

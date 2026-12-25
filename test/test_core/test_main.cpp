@@ -319,6 +319,20 @@ void test_display_mode_strings() {
     TEST_ASSERT_EQUAL_STRING("two_lines_all", displayModeToString(DisplayMode::TwoLinesAllDepartures).c_str());
 }
 
+void test_parse_display_rotation() {
+    TEST_ASSERT_EQUAL_UINT8(0, parseDisplayRotation("0", 2));
+    TEST_ASSERT_EQUAL_UINT8(1, parseDisplayRotation("1", 0));
+    TEST_ASSERT_EQUAL_UINT8(2, parseDisplayRotation("2", 0));
+    TEST_ASSERT_EQUAL_UINT8(3, parseDisplayRotation("3", 0));
+    TEST_ASSERT_EQUAL_UINT8(1, parseDisplayRotation("90", 0));
+    TEST_ASSERT_EQUAL_UINT8(2, parseDisplayRotation("180", 0));
+    TEST_ASSERT_EQUAL_UINT8(3, parseDisplayRotation("270", 0));
+    TEST_ASSERT_EQUAL_UINT8(1, parseDisplayRotation("", 1));
+    TEST_ASSERT_EQUAL_UINT8(2, parseDisplayRotation("4", 2));
+    TEST_ASSERT_EQUAL_UINT8(3, parseDisplayRotation("garbage", 3));
+    TEST_ASSERT_EQUAL_UINT8(1, parseDisplayRotation("bad", 5));
+}
+
 void test_display_state_one_line_mode() {
     DisplayState state(16, 2);
     std::vector<Departure> deps = {
@@ -445,6 +459,36 @@ void test_departure_rows() {
     TEST_ASSERT_FALSE(rows[0].valid);
 }
 
+void test_format_departure_row_minutes() {
+    TEST_ASSERT_EQUAL_STRING("jetzt", formatDepartureRowMinutes(0, -1).c_str());
+    TEST_ASSERT_EQUAL_STRING("jetzt und 4", formatDepartureRowMinutes(0, 4).c_str());
+    TEST_ASSERT_EQUAL_STRING("jetzt und 15", formatDepartureRowMinutes(0, 15).c_str());
+    TEST_ASSERT_EQUAL_STRING("jetzt", formatDepartureRowMinutes(0, 0).c_str());
+    TEST_ASSERT_EQUAL_STRING("4", formatDepartureRowMinutes(4, -1).c_str());
+    TEST_ASSERT_EQUAL_STRING("4 und 15", formatDepartureRowMinutes(4, 15).c_str());
+}
+
+void test_cached_countdown_minutes() {
+    constexpr int64_t MIN = 60LL * 1000000LL;
+    constexpr int64_t SEC = 1000000LL;
+
+    // Fresh countdown == 0 stays active ("jetzt") for a full minute, then drops.
+    TEST_ASSERT_EQUAL(0, cachedCountdownMinutes(0));
+    TEST_ASSERT_EQUAL(0, cachedCountdownMinutes(-15 * SEC));
+    TEST_ASSERT_EQUAL(0, cachedCountdownMinutes(-45 * SEC));
+    TEST_ASSERT_EQUAL(0, cachedCountdownMinutes(-MIN + 1));
+    TEST_ASSERT_EQUAL(-1, cachedCountdownMinutes(-MIN));
+    TEST_ASSERT_EQUAL(-1, cachedCountdownMinutes(-75 * SEC));
+
+    // Positive countdowns tick down to 0 ("jetzt") before expiring.
+    TEST_ASSERT_EQUAL(4, cachedCountdownMinutes(4 * MIN));
+    TEST_ASSERT_EQUAL(4, cachedCountdownMinutes(4 * MIN - 15 * SEC));
+    TEST_ASSERT_EQUAL(3, cachedCountdownMinutes(3 * MIN));
+    TEST_ASSERT_EQUAL(1, cachedCountdownMinutes(1 * MIN));
+    TEST_ASSERT_EQUAL(1, cachedCountdownMinutes(15 * SEC));
+    TEST_ASSERT_EQUAL(1, cachedCountdownMinutes(1));
+}
+
 void test_quiet_time() {
     // Default window 01:00-05:00 (60-300).
     TEST_ASSERT_TRUE(isQuietTime(60, 60, 300));
@@ -514,10 +558,27 @@ void test_semver_comparison() {
     TEST_ASSERT_TRUE(isNewerVersion("v1.9.9", "v2.0.0"));
     TEST_ASSERT_TRUE(isNewerVersion("1.0.0-rc1", "1.0.0"));
     TEST_ASSERT_TRUE(isNewerVersion("0.0.0-dev", "v0.0.0"));
+    TEST_ASSERT_TRUE(isNewerVersion("0.0.0-dev", "v1.0.0"));
     TEST_ASSERT_FALSE(isNewerVersion("1.0.0", "1.0.0-rc1"));
     TEST_ASSERT_FALSE(isNewerVersion("1.0.0", "1.0.0"));
     TEST_ASSERT_FALSE(isNewerVersion("1.2.0", "v1.1.9"));
     TEST_ASSERT_FALSE(isNewerVersion("1.0.0", "not-a-version"));
+}
+
+void test_dev_version() {
+    TEST_ASSERT_TRUE(isDevVersion("0.0.0-dev"));
+    TEST_ASSERT_TRUE(isDevVersion("v0.0.0-dev"));
+    TEST_ASSERT_TRUE(isDevVersion("V0.0.0-dev"));
+    TEST_ASSERT_TRUE(isDevVersion("1.2.3-dev"));
+    TEST_ASSERT_TRUE(isDevVersion("0.0.0-dev.1"));
+    TEST_ASSERT_TRUE(isDevVersion("0.0.0-dev+abc123"));
+    TEST_ASSERT_FALSE(isDevVersion("1.0.0"));
+    TEST_ASSERT_FALSE(isDevVersion("v1.0.0"));
+    TEST_ASSERT_FALSE(isDevVersion("0.0.0"));
+    TEST_ASSERT_FALSE(isDevVersion("1.0.0-rc1"));
+    TEST_ASSERT_FALSE(isDevVersion("1.0.0-dev2"));
+    TEST_ASSERT_FALSE(isDevVersion("not-a-version"));
+    TEST_ASSERT_FALSE(isDevVersion(""));
 }
 
 void test_github_release_filter() {
@@ -555,14 +616,18 @@ int main() {
     RUN_TEST(test_display_state_formatting_and_utf8);
     RUN_TEST(test_display_state_pagination);
     RUN_TEST(test_display_mode_strings);
+    RUN_TEST(test_parse_display_rotation);
     RUN_TEST(test_display_state_one_line_mode);
     RUN_TEST(test_display_state_all_departures_mode);
     RUN_TEST(test_display_state_all_departures_departing_now);
     RUN_TEST(test_departure_rows);
+    RUN_TEST(test_format_departure_row_minutes);
+    RUN_TEST(test_cached_countdown_minutes);
     RUN_TEST(test_quiet_time);
     RUN_TEST(test_select_refresh_interval);
     RUN_TEST(test_daily_ota_due);
     RUN_TEST(test_semver_comparison);
+    RUN_TEST(test_dev_version);
     RUN_TEST(test_github_release_filter);
     return UNITY_END();
 }

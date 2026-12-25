@@ -15,8 +15,9 @@ static constexpr uint8_t I2C_SCL_PIN = 22;
 static constexpr uint32_t I2C_FREQ_HZ = 400000;
 
 // Matches sh1106.py flip(True) which sets SEG_REMAP=0xA1 and SCAN_DIR=0xC8 (= U8G2_R0).
-// Change to U8G2_R2 if your OLED module is mounted upside down.
+// Runtime-configurable via the admin page; this is the NVS default (0..3 -> 0/90/180/270 deg).
 #define DISPLAY_ROTATION U8G2_R0
+static constexpr uint8_t DEFAULT_DISPLAY_ROTATION = 0;
 
 // Realtime polling cadence
 static constexpr uint32_t REALTIME_INTERVAL_MS = 5000;

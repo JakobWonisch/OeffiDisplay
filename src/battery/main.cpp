@@ -12,6 +12,7 @@
 #include "persistence.h"
 #include "power.h"
 #include "realtime_client.h"
+#include "semver.h"
 #include "theft.h"
 
 namespace {
@@ -24,23 +25,28 @@ AdminServer adminServer;
 // hard cap is reached. Returns true when an OTA check hand-off was requested.
 bool runSetupPortal() {
     bool otaRequested = false;
+    uint32_t lastDrawMs = 0;
     networking::startHotspot();
-    adminServer.begin([&otaRequested]() -> ota_updater::OtaCheckResult {
-        ota_updater::OtaCheckResult r;
-        String ssid, pass;
-        if (!persistence::loadWifiCredentials(ssid, pass)) {
-            r.message = "Kein WLAN gespeichert";
+    adminServer.begin(
+        [&otaRequested]() -> ota_updater::OtaCheckResult {
+            ota_updater::OtaCheckResult r;
+            String ssid, pass;
+            if (!persistence::loadWifiCredentials(ssid, pass)) {
+                r.message = "Kein WLAN gespeichert";
+                return r;
+            }
+            otaRequested = true;
+            r.handoff = true;
+            r.message = "Prüfe Update über WLAN – Status am Display";
             return r;
-        }
-        otaRequested = true;
-        r.handoff = true;
-        r.message = "Prüfe Update über WLAN – Status am Display";
-        return r;
-    });
+        },
+        [&lastDrawMs](uint8_t rot) {
+            display.setRotation(rot);
+            lastDrawMs = 0;
+        });
     display.showWifiSetup(AP_UPTIME_AFTER_BOOT_MS / 1000, false);
 
     uint32_t start = millis();
-    uint32_t lastDrawMs = 0;
     while (true) {
         adminServer.handleClient();
         uint32_t now = millis();
@@ -75,24 +81,30 @@ bool runSetupPortal() {
 void runLanSetupPortal() {
     networking::startMdns();
     String ipStr = WiFi.localIP().toString();
-    adminServer.begin([]() -> ota_updater::OtaCheckResult {
-        oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
-        int minOfDay = oeffi_clock::minutesOfDay();
-        if (minOfDay < 0) {
-            ota_updater::OtaCheckResult r;
-            r.message = "Zeit-Sync fehlgeschlagen";
-            return r;
-        }
-        if (minOfDay >= OTA_DAILY_CHECK_MIN) {
-            battery_power::noteOtaCheck(oeffi_clock::localDayKey());
-        }
-        return ota_updater::checkAndApply(display, false);
-    });
+    uint32_t lastDrawMs = 0;
+    bool drewKeepOpen = false;
+    adminServer.begin(
+        []() -> ota_updater::OtaCheckResult {
+            oeffi_clock::syncTime(NTP_SYNC_TIMEOUT_MS);
+            int minOfDay = oeffi_clock::minutesOfDay();
+            if (minOfDay < 0) {
+                ota_updater::OtaCheckResult r;
+                r.message = "Zeit-Sync fehlgeschlagen";
+                return r;
+            }
+            if (minOfDay >= OTA_DAILY_CHECK_MIN) {
+                battery_power::noteOtaCheck(oeffi_clock::localDayKey());
+            }
+            return ota_updater::checkAndApply(display, false);
+        },
+        [&lastDrawMs, &drewKeepOpen](uint8_t rot) {
+            display.setRotation(rot);
+            lastDrawMs = 0;
+            drewKeepOpen = false;
+        });
     display.showLanSetup(ipStr.c_str(), AP_UPTIME_AFTER_BOOT_MS / 1000, false);
 
     uint32_t start = millis();
-    uint32_t lastDrawMs = 0;
-    bool drewKeepOpen = false;
     while (true) {
         adminServer.handleClient();
         uint32_t now = millis();
@@ -146,9 +158,10 @@ bool fetchAndCache() {
         return false;
     }
     battery_power::storeDepartures(departures);
-    int h, m, s;
-    if (oeffi_clock::localTimeNow(h, m, s) || battery_power::estLocalTime(h, m, s)) {
-        battery_power::recordRefreshTime(h, m, s);
+    int year, mon, day, h, m, s;
+    if (oeffi_clock::localDateTimeNow(year, mon, day, h, m, s) ||
+        battery_power::estLocalDateTime(year, mon, day, h, m, s)) {
+        battery_power::recordRefreshTime(year, mon, day, h, m, s);
     }
     Serial.printf("[fetch] cached %u departures\n",
                   static_cast<unsigned>(departures.size()));
@@ -196,10 +209,11 @@ bool renderDepartureRows(bool haveCreds, bool fetchFailed) {
         display.requestFullRefresh();
         battery_power::noteFullRefresh();
     }
-    char refreshStr[16] = "";
-    int h, m, s;
-    if (battery_power::lastRefreshTime(h, m, s)) {
-        std::snprintf(refreshStr, sizeof(refreshStr), "%02d:%02d:%02d", h, m, s);
+    char refreshStr[24] = "";
+    int year, mon, day, h, m, s;
+    if (battery_power::lastRefreshTime(year, mon, day, h, m, s)) {
+        std::snprintf(refreshStr, sizeof(refreshStr),
+                      "%04d-%02d-%02d %02d:%02d:%02d", year, mon, day, h, m, s);
     }
     display.showDepartureRows(rows, EINK_SLOTS_PER_PAGE, refreshStr);
     return true;
@@ -294,9 +308,9 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
             theft::clearHomeMisses();
             battery_power::markFirmwareValidOnce();
             ota_updater::runInteractiveCheck(display);  // reboots on update
-            int h, m, s;
-            if (oeffi_clock::localTimeNow(h, m, s)) {
-                battery_power::syncLocalClock(h * 60 + m, s);
+            int year, mon, day, h, m, s;
+            if (oeffi_clock::localDateTimeNow(year, mon, day, h, m, s)) {
+                battery_power::syncLocalClock(year, mon, day, h * 60 + m, s);
                 if (h * 60 + m >= OTA_DAILY_CHECK_MIN) {
                     battery_power::noteOtaCheck(oeffi_clock::localDayKey());
                 }
@@ -339,20 +353,22 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
             // Every Wi-Fi wake is a cheap chance to keep the wall clock
             // (quiet time) fed; the RTC estimate gets re-seeded on success.
             oeffi_clock::syncTime(TIME_SYNC_TIMEOUT_MS);
-            int h, m, s;
-            if (oeffi_clock::localTimeNow(h, m, s)) {
-                battery_power::syncLocalClock(h * 60 + m, s);
+            int year, mon, day, h, m, s;
+            if (oeffi_clock::localDateTimeNow(year, mon, day, h, m, s)) {
+                battery_power::syncLocalClock(year, mon, day, h * 60 + m, s);
                 // Re-evaluate with the now-valid wall clock so this wake's
                 // sleep length already honors the quiet window.
                 quietActive = oeffi::isQuietTime(h * 60 + m, quiet.startMin,
                                                  quiet.endMin);
             }
             fetchFailed = !fetchAndCache();
-            int dayKey = oeffi_clock::localDayKey();
-            int curMin = oeffi_clock::minutesOfDay();
-            if (battery_power::isOtaCheckDue(dayKey, curMin)) {
-                battery_power::noteOtaCheck(dayKey);
-                runDailyOtaCheck();
+            if (!oeffi::isDevVersion(FIRMWARE_VERSION)) {
+                int dayKey = oeffi_clock::localDayKey();
+                int curMin = oeffi_clock::minutesOfDay();
+                if (battery_power::isOtaCheckDue(dayKey, curMin)) {
+                    battery_power::noteOtaCheck(dayKey);
+                    runDailyOtaCheck();
+                }
             }
         } else {
             bool enteredStolenMode = theft::noteHomeMiss();

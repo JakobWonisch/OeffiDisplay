@@ -251,6 +251,15 @@
             }
 
             try {
+                const rotResponse = await fetch("/rotation");
+                const rot = await rotResponse.json();
+                const rotEl = document.getElementById("displayRotation");
+                if (rotEl && rot.rotation !== undefined) {
+                    rotEl.value = String(rot.rotation);
+                }
+            } catch (_) {}
+
+            try {
                 const quietResponse = await fetch("/quiet");
                 const quiet = await quietResponse.json();
                 document.getElementById("quietStart").value = quiet.start;
@@ -562,15 +571,26 @@
             <button type="button" class="update" id="update-stations">Update</button>
         </div>
 
-        <div class="section" data-variant="wall">
-            <h2>Anzeigemodus</h2>
+        <div class="section">
+            <h2>Anzeige</h2>
             <form method="GET">
+                <div data-variant="wall">
                 <label for="displayMode">Modus:</label>
                 <br>
                 <select id="displayMode" name="displayMode">
                     <option value="two_lines">Zwei Linien pro Seite</option>
                     <option value="one_line">Eine Linie pro Seite</option>
                     <option value="two_lines_all">Zwei Linien, alle Abfahrten pro Seite</option>
+                </select>
+                <br>
+                </div>
+                <label for="displayRotation">Rotation:</label>
+                <br>
+                <select id="displayRotation" name="displayRotation">
+                    <option value="0">0&deg;</option>
+                    <option value="1">90&deg;</option>
+                    <option value="2">180&deg;</option>
+                    <option value="3">270&deg;</option>
                 </select>
                 <br>
                 <button type="submit" class="update">Update</button>

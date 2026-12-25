@@ -93,6 +93,14 @@ std::string displayModeToString(DisplayMode mode) {
     }
 }
 
+uint8_t parseDisplayRotation(const std::string& s, uint8_t fallback) {
+    if (s == "0") return 0;
+    if (s == "1" || s == "90") return 1;
+    if (s == "2" || s == "180") return 2;
+    if (s == "3" || s == "270") return 3;
+    return fallback & 3;
+}
+
 DisplayState::DisplayState(size_t displayChars, size_t maxDepartures)
     : displayChars_(displayChars), maxDepartures_(maxDepartures) {}
 
@@ -255,6 +263,27 @@ size_t departureRows(const std::vector<Departure>& departures, size_t page,
         rows[r].valid = true;
     }
     return numPages;
+}
+
+std::string formatDepartureRowMinutes(int countdown, int countdownNext) {
+    std::string first = countdown <= 0 ? "jetzt" : std::to_string(countdown);
+    if (countdownNext < 0 || (countdown <= 0 && countdownNext <= 0)) {
+        return first;
+    }
+    std::string second =
+        countdownNext <= 0 ? "jetzt" : std::to_string(countdownNext);
+    return first + " und " + second;
+}
+
+int cachedCountdownMinutes(int64_t remainingUs) {
+    constexpr int64_t MINUTE_US = 60LL * 1000000LL;
+    if (remainingUs <= -MINUTE_US) {
+        return -1;
+    }
+    if (remainingUs <= 0) {
+        return 0;
+    }
+    return static_cast<int>((remainingUs + MINUTE_US - 1) / MINUTE_US);
 }
 
 }  // namespace oeffi

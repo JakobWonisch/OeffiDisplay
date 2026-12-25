@@ -81,6 +81,20 @@ bool isNewerVersion(const std::string& current, const std::string& candidate) {
     return cur.prerelease && !cand.prerelease;
 }
 
+bool isDevVersion(const std::string& version) {
+    SemVer v = parseSemVer(version);
+    if (!v.valid || !v.prerelease) {
+        return false;
+    }
+    size_t dash = version.find('-');
+    if (dash == std::string::npos) {
+        return false;
+    }
+    size_t end = version.find('+', dash + 1);
+    std::string pre = version.substr(dash + 1, end == std::string::npos ? std::string::npos : end - dash - 1);
+    return pre == "dev" || pre.rfind("dev.", 0) == 0 || pre.rfind("dev-", 0) == 0;
+}
+
 JsonDocument makeGitHubReleaseFilter() {
     JsonDocument filter;
     filter["tag_name"] = true;

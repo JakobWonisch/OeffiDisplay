@@ -5,6 +5,9 @@
 #include <driver/gpio.h>
 #include <esp_attr.h>
 
+#include "display_state.h"
+#include "persistence.h"
+
 namespace {
 
 using Eink = GxEPD2_BW<GxEPD2_154_D67, GxEPD2_154_D67::HEIGHT>;
@@ -34,22 +37,22 @@ constexpr int16_t FIELD_BAND_H = 27;
 constexpr size_t LINE_CHARS = 6;
 constexpr size_t DEST_CHARS = 19;
 
-// Small 6px-cap footer strip below the third slot (y = 191..199): last
+// Small 6px-cap footer strip below the third slot (y = 192..199): last
 // realtime refresh timestamp bottom-left, firmware version bottom-right.
-// Disjoint from slot 2's bottom band (164..190) and the minutes strip.
-constexpr int16_t FOOTER_TOP_Y = 191;
-constexpr int16_t FOOTER_H = 9;
+// Both y (192) and height (8) are multiples of 8 for SSD1681 alignment in
+// EINK_ROTATION=1, keeping the strip disjoint from slot 2's destination band.
+constexpr int16_t FOOTER_TOP_Y = 192;
+constexpr int16_t FOOTER_H = 8;
 constexpr int16_t FOOTER_BASELINE = 198;
 constexpr int16_t FOOTER_LEFT_X = 4;
 constexpr int16_t FOOTER_RIGHT_X = 196;
-constexpr int16_t FOOTER_LEFT_W = 104;  // multiple of 8 for SSD1681 alignment
 
 // Last-rendered field contents in RTC memory (survives deep sleep): a wake
 // repaints only the field windows that actually changed. pendingFull arms
 // the full-refresh waveform for the next render; slotsValid tracks whether
 // rendered.slots still matches what is on the panel (status screens
 // invalidate it).
-constexpr uint32_t RENDERED_MAGIC = 0x0EFF1D17;
+constexpr uint32_t RENDERED_MAGIC = 0x0EFF1D18;
 struct RenderedSlot {
     char line[16];
     char dest[24];
@@ -60,7 +63,7 @@ RTC_DATA_ATTR struct {
     uint8_t pendingFull;
     uint8_t slotsValid;
     RenderedSlot slots[EINK_SLOTS_PER_PAGE];
-    char footerLeft[16];
+    char footerLeft[24];
 } rendered;
 
 void ensureRenderedInit() {
@@ -148,13 +151,14 @@ void refreshAll(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
     } while (eink.nextPage());
 }
 
-// One vertical strip repaints all minute changes. Destination text extends
-// into the strip's x-range, so it is redrawn too — the window clips it to
-// the tail that lives inside the strip.
+// One vertical strip repaints all minute changes. Destination text and the
+// footer extend into the strip's x-range, so both are redrawn too — the
+// window clips them to the portion that lives inside the strip, keeping the
+// bottom-right version visible across minutes refreshes.
 void refreshMinutesStrip(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
-                         const RenderedSlot* slots) {
+                         const RenderedSlot* slots, const char* footerLeft) {
     eink.setPartialWindow(MINUTES_STRIP_X, 0, eink.width() - MINUTES_STRIP_X,
-                          FOOTER_TOP_Y);
+                          eink.height());
     eink.firstPage();
     do {
         eink.fillScreen(GxEPD_WHITE);
@@ -162,16 +166,17 @@ void refreshMinutesStrip(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
             drawField(eink, u8g2, 2, s, slots);
             drawField(eink, u8g2, 1, s, slots);
         }
+        drawFooter(u8g2, footerLeft, true);
     } while (eink.nextPage());
 }
 
-void refreshFooterLeft(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
-                       const char* footerLeft) {
-    eink.setPartialWindow(0, FOOTER_TOP_Y, FOOTER_LEFT_W, FOOTER_H);
+void refreshFooter(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
+                   const char* footerLeft) {
+    eink.setPartialWindow(0, FOOTER_TOP_Y, eink.width(), FOOTER_H);
     eink.firstPage();
     do {
         eink.fillScreen(GxEPD_WHITE);
-        drawFooter(u8g2, footerLeft, false);
+        drawFooter(u8g2, footerLeft, true);
     } while (eink.nextPage());
 }
 
@@ -209,7 +214,7 @@ void Display::begin(bool initial) {
     // initial=false resumes after hibernate(): the panel's RAM and the image
     // on screen survived deep sleep, so nothing is cleared or redrawn.
     eink_.init(115200, initial);
-    eink_.setRotation(EINK_ROTATION);
+    eink_.setRotation(persistence::loadDisplayRotation() & 3);
     u8g2_.begin(eink_);
     u8g2_.setFontMode(1);
     u8g2_.setFontDirection(0);
@@ -220,6 +225,16 @@ void Display::begin(bool initial) {
     ensureRenderedInit();
     if (initial) {
         showLines("Öffi Display", "v" FIRMWARE_VERSION);
+    }
+}
+
+void Display::setRotation(uint8_t rotation) {
+    uint8_t r = rotation & 3;
+    if (eink_.getRotation() != r) {
+        eink_.setRotation(r);
+        ensureRenderedInit();
+        rendered.pendingFull = 1;
+        rendered.slotsValid = 0;
     }
 }
 
@@ -284,25 +299,10 @@ void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count,
         truncateInto(rows[i].line, LINE_CHARS, next[i].line, sizeof(next[i].line));
         truncateInto(rows[i].destination, DEST_CHARS, next[i].dest,
                      sizeof(next[i].dest));
-        char first[8];
-        if (rows[i].countdown <= 0) {
-            std::strcpy(first, "*");
-        } else {
-            std::snprintf(first, sizeof(first), "%d", rows[i].countdown);
-        }
-        if (rows[i].countdownNext >= 0) {
-            char second[8];
-            if (rows[i].countdownNext <= 0) {
-                std::strcpy(second, "*");
-            } else {
-                std::snprintf(second, sizeof(second), "%d",
-                              rows[i].countdownNext);
-            }
-            std::snprintf(next[i].minutes, sizeof(next[i].minutes),
-                          "%s und %s", first, second);
-        } else {
-            std::strncpy(next[i].minutes, first, sizeof(next[i].minutes) - 1);
-        }
+        std::string mins = oeffi::formatDepartureRowMinutes(
+            rows[i].countdown, rows[i].countdownNext);
+        std::strncpy(next[i].minutes, mins.c_str(), sizeof(next[i].minutes) - 1);
+        next[i].minutes[sizeof(next[i].minutes) - 1] = '\0';
     }
 
     char nextFooterLeft[sizeof(rendered.footerLeft)] = "";
@@ -368,7 +368,7 @@ void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count,
         refreshAll(eink_, u8g2_, next, nextFooterLeft, false);
     } else {
         if (minutesDirty) {
-            refreshMinutesStrip(eink_, u8g2_, next);
+            refreshMinutesStrip(eink_, u8g2_, next, nextFooterLeft);
         }
         for (int i = 0; i < EINK_SLOTS_PER_PAGE; i++) {
             if (lineDirty[i]) {
@@ -379,7 +379,7 @@ void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count,
             }
         }
         if (footerDirty) {
-            refreshFooterLeft(eink_, u8g2_, nextFooterLeft);
+            refreshFooter(eink_, u8g2_, nextFooterLeft);
         }
     }
 

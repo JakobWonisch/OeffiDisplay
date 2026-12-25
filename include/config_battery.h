@@ -58,6 +58,7 @@ static constexpr uint8_t EINK_BUSY_PIN = 6;
 static constexpr uint8_t EINK_SCK_PIN = 8;
 static constexpr uint8_t EINK_MOSI_PIN = 10;
 static constexpr uint8_t EINK_ROTATION = 1;
+static constexpr uint8_t DEFAULT_DISPLAY_ROTATION = EINK_ROTATION;
 
 // Periodic full refresh clears partial-refresh ghosting. Time-based: the
 // slept interval accumulates in RTC memory, so quiet/idle wakes count too.
