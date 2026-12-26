@@ -7,6 +7,7 @@
 
 #include "display_state.h"
 #include "persistence.h"
+#include "power.h"
 
 namespace {
 
@@ -113,6 +114,15 @@ void drawAllFields(Eink& eink, U8G2_FOR_ADAFRUIT_GFX& u8g2,
         drawField(eink, u8g2, 0, s, slots);
         drawField(eink, u8g2, 1, s, slots);
         drawField(eink, u8g2, 2, s, slots);
+    }
+}
+
+void formatLastRefreshTime(char* out, size_t cap) {
+    out[0] = '\0';
+    int year, mon, day, h, m, s;
+    if (battery_power::lastRefreshTime(year, mon, day, h, m, s)) {
+        std::snprintf(out, cap, "%04d-%02d-%02d %02d:%02d:%02d",
+                      year, mon, day, h, m, s);
     }
 }
 
@@ -256,6 +266,8 @@ void Display::renderLines(bool partial, const char* l0, const char* l1,
     } else {
         eink_.setFullWindow();
     }
+    char footerLeft[sizeof(rendered.footerLeft)];
+    formatLastRefreshTime(footerLeft, sizeof(footerLeft));
     eink_.firstPage();
     do {
         eink_.fillScreen(GxEPD_WHITE);
@@ -266,6 +278,7 @@ void Display::renderLines(bool partial, const char* l0, const char* l1,
                 u8g2_.print(lines[i]);
             }
         }
+        drawFooter(u8g2_, footerLeft, true);
     } while (eink_.nextPage());
     // The departure slots no longer match the screen.
     rendered.slotsValid = 0;
@@ -306,9 +319,11 @@ void Display::showDepartureRows(const oeffi::DepartureRow* rows, size_t count,
     }
 
     char nextFooterLeft[sizeof(rendered.footerLeft)] = "";
-    if (lastRefreshTime && lastRefreshTime[0] != '\0') {
+    if (lastRefreshTime) {
         std::strncpy(nextFooterLeft, lastRefreshTime, sizeof(nextFooterLeft) - 1);
         nextFooterLeft[sizeof(nextFooterLeft) - 1] = '\0';
+    } else {
+        formatLastRefreshTime(nextFooterLeft, sizeof(nextFooterLeft));
     }
 
     bool lineDirty[EINK_SLOTS_PER_PAGE];
