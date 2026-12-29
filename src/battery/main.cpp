@@ -158,7 +158,8 @@ bool runRemoteConfigSync(int dayKey) {
     if (res == remote_config_client::SyncResult::Synced) {
         battery_power::resetConfigRetry();
         battery_power::noteConfigSync(dayKey);
-    } else if (res == remote_config_client::SyncResult::RetryNeeded) {
+    } else if (res == remote_config_client::SyncResult::RetryNeeded ||
+               res == remote_config_client::SyncResult::Error) {
         battery_power::noteConfigRetryFailed();
     }
     if (applied) {
@@ -399,8 +400,11 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
             // 1) Immediately after daily OTA check completes (and on the first
             //    Wi-Fi wake after an OTA reboot / cold boot).
             // 2) Whenever local edits are pending (respecting staggered retry).
+            bool startupSyncDue =
+                !battery_power::hasSyncedConfigSinceBoot() &&
+                battery_power::isConfigRetryDue();
             bool configDue =
-                ranOtaCheck || !battery_power::hasSyncedConfigSinceBoot() ||
+                ranOtaCheck || startupSyncDue ||
                 (oeffi::isDevVersion(FIRMWARE_VERSION) &&
                  battery_power::isConfigSyncDue(dayKey, curMin));
             bool dirtyRetryDue =
