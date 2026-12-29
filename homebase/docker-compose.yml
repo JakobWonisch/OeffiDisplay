@@ -23,9 +23,12 @@ services:
       HEARTBEAT_GRACE: ${HEARTBEAT_GRACE:-10m}
     volumes:
       - homebase-data:/data
-    ports:
-      # Bind loopback only — let the host's reverse proxy terminate TLS.
-      - "127.0.0.1:8080:8080"
+    networks:
+      - proxy
 
 volumes:
   homebase-data:
+
+networks:
+  proxy:
+    external: true
