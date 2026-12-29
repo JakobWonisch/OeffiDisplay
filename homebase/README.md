@@ -2,7 +2,7 @@
 
 Backend service for Öffi Display (wall + battery variants):
 
-- **Stolen-mode Wi-Fi beacons** (`POST /v1/beacon`, `GET /v1/beacons`, `GET /v1/devices`): receives Wi-Fi scan reports from a stolen battery display and appends them to per-device JSONL files in `DATA_DIR`.
+- **Stolen-mode Wi-Fi beacons** (`POST /v1/beacon`, `GET /v1/beacons`, `GET /v1/devices`): receives Wi-Fi scan reports from a stolen battery display and logs each ping to SQLite (`theft_beacons` table) as a chronological timeline.
 - **Hourly battery heartbeats** (`POST /v1/heartbeat`): logs each liveness ping into SQLite (`<DATA_DIR>/heartbeat.db`) and sends an alert to your `ntfy.sh` server if a heartbeat is overdue (`HEARTBEAT_INTERVAL + HEARTBEAT_GRACE`, default `60m + 10m`).
 - **Remote device configuration** (`GET`/`PUT /v1/config?device=<uuid>`): syncs stations, display mode/rotation, quiet time, and fine refresh interval for wall and battery displays using TOFU per-device secrets (`X-Device-Secret`).
 - **Unified `/admin` UI**: bcrypt password-protected web dashboard showing battery heartbeat status, the last 24 pings, and remote device configuration management.
@@ -20,7 +20,7 @@ Backend service for Öffi Display (wall + battery variants):
 | `NTFY_TOKEN` | _(empty)_ | Optional ntfy Bearer token (takes precedence over Basic auth if set). |
 | `HEARTBEAT_INTERVAL` | `60m` | Expected interval between battery heartbeats. |
 | `HEARTBEAT_GRACE` | `10m` | Overdue grace period before sending an ntfy alert. |
-| `DATA_DIR` | `/data` | Directory for beacon JSONL files, `configs/<uuid>.json`, and `heartbeat.db`. |
+| `DATA_DIR` | `/data` | Directory for `configs/<uuid>.json` and SQLite `heartbeat.db` (heartbeats + theft beacons). |
 | `DB_PATH` | `<DATA_DIR>/heartbeat.db` | Override SQLite database path. |
 | `LISTEN_ADDR` | `:8080` | HTTP listen address. |
 

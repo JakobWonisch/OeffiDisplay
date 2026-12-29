@@ -345,3 +345,87 @@ func TestNtfyBasicAuth(t *testing.T) {
 		t.Fatalf("expected basic auth jakob/my-ntfy-pass, got ok=%v user=%q pass=%q", ok, gotUser, gotPass)
 	}
 }
+
+func TestTheftBeaconSQLiteTimeline(t *testing.T) {
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	srv := newTestServer(t, "", &now)
+	ts := httptest.NewServer(srv.routes())
+	defer ts.Close()
+
+	// POST two theft beacons at different timestamps for the same device.
+	body1 := `{"device":"aa:bb:cc:dd:ee:ff","wifis":[{"bssid":"00:11:22:33:44:55","rssi":-60}]}`
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/beacon", strings.NewReader(body1))
+	req.Header.Set("Authorization", "Bearer "+srv.homebaseToken)
+	req.Header.Set("X-Forwarded-For", "198.51.100.10")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("expected 204 for beacon 1, got %d", resp.StatusCode)
+	}
+
+	now = now.Add(5 * time.Minute)
+	body2 := `{"device":"aa:bb:cc:dd:ee:ff","wifis":[{"bssid":"66:77:88:99:aa:bb","rssi":-72},{"bssid":"cc:dd:ee:ff:00:11","rssi":-81}]}`
+	req2, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/beacon", strings.NewReader(body2))
+	req2.Header.Set("Authorization", "Bearer "+srv.homebaseToken)
+	req2.Header.Set("X-Forwarded-For", "198.51.100.20")
+	resp, err = http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("expected 204 for beacon 2, got %d", resp.StatusCode)
+	}
+
+	// Verify SQLite timeline rows directly.
+	beacons, err := srv.store.BeaconsForDevice("aa:bb:cc:dd:ee:ff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(beacons) != 2 {
+		t.Fatalf("expected 2 theft beacons in SQLite, got %d", len(beacons))
+	}
+	if beacons[0].WifiCount != 1 || beacons[0].RemoteAddr != "198.51.100.10" {
+		t.Fatalf("unexpected beacon[0]: %+v", beacons[0])
+	}
+	if beacons[1].WifiCount != 2 || beacons[1].RemoteAddr != "198.51.100.20" || !beacons[1].ReceivedAt.After(beacons[0].ReceivedAt) {
+		t.Fatalf("unexpected beacon[1]: %+v", beacons[1])
+	}
+
+	// GET /v1/devices lists the device.
+	devReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/devices", nil)
+	devReq.Header.Set("Authorization", "Bearer "+srv.homebaseToken)
+	resp, err = http.DefaultClient.Do(devReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var devs []string
+	_ = json.NewDecoder(resp.Body).Decode(&devs)
+	resp.Body.Close()
+	if len(devs) != 1 || devs[0] != "aa:bb:cc:dd:ee:ff" {
+		t.Fatalf("expected [aa:bb:cc:dd:ee:ff], got %v", devs)
+	}
+
+	// GET /v1/beacons?device=... returns chronological NDJSON timeline.
+	listReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/beacons?device=aa:bb:cc:dd:ee:ff", nil)
+	listReq.Header.Set("Authorization", "Bearer "+srv.homebaseToken)
+	resp, err = http.DefaultClient.Do(listReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on /v1/beacons, got %d", resp.StatusCode)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 NDJSON lines, got %d: %s", len(lines), string(raw))
+	}
+	if !strings.Contains(lines[0], "198.51.100.10") || !strings.Contains(lines[1], "198.51.100.20") {
+		t.Fatalf("unexpected NDJSON timeline: %s", string(raw))
+	}
+}

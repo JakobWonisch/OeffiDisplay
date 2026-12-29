@@ -302,10 +302,13 @@ void loop() {
                             nextConfigRetryMs = 0;
                             lastConfigSyncMs = now;
                             initialConfigSyncDone = true;
-                        } else if (res == remote_config_client::SyncResult::RetryNeeded) {
+                        } else if (res == remote_config_client::SyncResult::RetryNeeded ||
+                                   res == remote_config_client::SyncResult::Error) {
                             uint32_t delaySec =
                                 oeffi::configSyncBackoffSec(configRetryAttempt++);
                             nextConfigRetryMs = now + delaySec * 1000UL;
+                        } else if (res == remote_config_client::SyncResult::Disabled) {
+                            nextConfigRetryMs = now + CONFIG_SYNC_INTERVAL_MS;
                         }
                     }
                 } else if (!initialConfigSyncDone ||

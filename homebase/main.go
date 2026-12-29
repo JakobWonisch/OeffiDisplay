@@ -125,34 +125,21 @@ func (s *server) handleBeacon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wifiCount, _ := rep["wifis"].([]any)
-
-	entry := map[string]any{
-		"received_at": s.now().UTC().Format(time.RFC3339),
-		"remote_addr": clientIP(r),
-		"report":      rep,
-	}
-	line, err := json.Marshal(entry)
+	reportBytes, err := json.Marshal(rep)
 	if err != nil {
 		http.Error(w, "encode error", http.StatusInternalServerError)
 		return
 	}
 
-	s.filesMu.Lock()
-	defer s.filesMu.Unlock()
-	path := filepath.Join(s.dataDir, device+".jsonl")
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		log.Printf("open %s: %v", path, err)
-		http.Error(w, "store error", http.StatusInternalServerError)
-		return
-	}
-	defer f.Close()
-	if _, err := f.Write(append(line, '\n')); err != nil {
+	ip := clientIP(r)
+	ts := s.now().UTC()
+	if _, err := s.store.RecordBeacon(ts, device, ip, len(wifiCount), string(reportBytes)); err != nil {
+		log.Printf("beacon store error for %s: %v", device, err)
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
 
-	log.Printf("beacon from %s via %s: %d wifis", device, clientIP(r), len(wifiCount))
+	log.Printf("beacon from %s via %s: %d wifis", device, ip, len(wifiCount))
 	// 204 is load-bearing: the device treats exactly 204 as "delivered";
 	// captive portals answering 200 must not count.
 	w.WriteHeader(http.StatusNoContent)
@@ -196,7 +183,7 @@ func (s *server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleBeacons dumps the stored JSONL for ?device=<mac> (auth required).
+// handleBeacons dumps the stored theft-beacon timeline as NDJSON for ?device=<mac> (auth required).
 func (s *server) handleBeacons(w http.ResponseWriter, r *http.Request) {
 	if !s.authorized(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -207,32 +194,47 @@ func (s *server) handleBeacons(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing/bad device param", http.StatusBadRequest)
 		return
 	}
-	f, err := os.Open(filepath.Join(s.dataDir, device+".jsonl"))
+	beacons, err := s.store.BeaconsForDevice(device)
 	if err != nil {
+		log.Printf("beacons query %s: %v", device, err)
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	if len(beacons) == 0 {
 		http.Error(w, "no beacons for device", http.StatusNotFound)
 		return
 	}
-	defer f.Close()
 	w.Header().Set("Content-Type", "application/x-ndjson")
-	_, _ = io.Copy(w, f)
+	enc := json.NewEncoder(w)
+	for _, b := range beacons {
+		entry := struct {
+			ID         int64           `json:"id"`
+			ReceivedAt string          `json:"received_at"`
+			RemoteAddr string          `json:"remote_addr"`
+			Report     json.RawMessage `json:"report"`
+		}{
+			ID:         b.ID,
+			ReceivedAt: b.ReceivedAt.UTC().Format(time.RFC3339),
+			RemoteAddr: b.RemoteAddr,
+			Report:     json.RawMessage(b.ReportJSON),
+		}
+		if err := enc.Encode(entry); err != nil {
+			return
+		}
+	}
 }
 
-// handleDevices lists device IDs that have reported beacons (auth required).
+// handleDevices lists device IDs that have reported theft beacons (auth required).
 func (s *server) handleDevices(w http.ResponseWriter, r *http.Request) {
 	if !s.authorized(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	entries, err := os.ReadDir(s.dataDir)
+	devices, err := s.store.BeaconDevices()
 	if err != nil {
+		log.Printf("beacon devices query: %v", err)
 		http.Error(w, "list error", http.StatusInternalServerError)
 		return
-	}
-	var devices []string
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".jsonl") {
-			devices = append(devices, strings.TrimSuffix(e.Name(), ".jsonl"))
-		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(devices)
