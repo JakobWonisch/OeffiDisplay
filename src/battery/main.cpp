@@ -411,6 +411,14 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
                 persistence::isConfigDirty() && battery_power::isConfigRetryDue();
             if (configDue || dirtyRetryDue) {
                 if (runRemoteConfigSync(dayKey)) {
+                    quiet = persistence::loadQuietTime();
+                    int nowMin = oeffi_clock::minutesOfDay();
+                    if (nowMin < 0) {
+                        nowMin = battery_power::estMinutesOfDay();
+                    }
+                    quietActive = nowMin >= 0 &&
+                                  oeffi::isQuietTime(nowMin, quiet.startMin,
+                                                     quiet.endMin);
                     fetchFailed = !fetchAndCache();
                 }
             }
