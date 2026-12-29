@@ -95,3 +95,14 @@ static constexpr uint32_t STOLEN_BEACON_TIMEOUT_MS = 10000;
 #ifndef THEFT_BEACON_TOKEN
 #define THEFT_BEACON_TOKEN ""
 #endif
+
+// Hourly liveness heartbeat sent to the same backend as the theft beacon so
+// the server can track battery life and alert when the display goes offline.
+// When HEARTBEAT_URL is empty, the endpoint is derived from THEFT_BEACON_URL
+// (".../v1/beacon" -> ".../v1/heartbeat") and shares THEFT_BEACON_TOKEN.
+static constexpr uint64_t HEARTBEAT_INTERVAL_US =
+    60ULL * 60ULL * 1000ULL * 1000ULL;  // 1 h
+static constexpr uint32_t HEARTBEAT_TIMEOUT_MS = 5000;
+#ifndef HEARTBEAT_URL
+#define HEARTBEAT_URL ""
+#endif

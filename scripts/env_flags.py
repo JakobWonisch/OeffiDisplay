@@ -15,7 +15,7 @@ import os
 
 Import("env")
 
-for var in ("FIRMWARE_VERSION", "THEFT_BEACON_URL", "THEFT_BEACON_TOKEN"):
+for var in ("FIRMWARE_VERSION", "THEFT_BEACON_URL", "THEFT_BEACON_TOKEN", "HEARTBEAT_URL"):
     value = os.environ.get(var)
     if value:
         env.Append(BUILD_FLAGS=[f'-D{var}=\\"{value}\\"'])

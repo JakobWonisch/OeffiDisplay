@@ -14,7 +14,7 @@
 namespace battery_power {
 namespace {
 
-constexpr uint32_t RTC_MAGIC = 0x0EFF1009;
+constexpr uint32_t RTC_MAGIC = 0x0EFF100A;
 constexpr int64_t DAY_US = 86400LL * 1000000LL;
 RTC_DATA_ATTR RtcState rtc;
 
@@ -57,6 +57,7 @@ void begin() {
         rtc.magic = RTC_MAGIC;
         rtc.departureIndex = -1;       // first render starts at the next departure
         rtc.fetchElapsedUs = INT64_MAX;  // fetch immediately on the first wake
+        rtc.heartbeatElapsedUs = INT64_MAX;  // send heartbeat on the first Wi-Fi wake
         rtc.estClockUs = -1;           // no local-clock estimate until first NTP sync
         rtc.lastOtaDayKey = -1;
         rtc.lastRefreshSecOfDay = -1;
@@ -81,6 +82,11 @@ void begin() {
             rtc.fetchElapsedUs += elapsedUs;
         } else {
             rtc.fetchElapsedUs = INT64_MAX;
+        }
+        if (rtc.heartbeatElapsedUs < INT64_MAX - elapsedUs) {
+            rtc.heartbeatElapsedUs += elapsedUs;
+        } else {
+            rtc.heartbeatElapsedUs = INT64_MAX;
         }
         if (rtc.estClockUs >= 0) {
             rtc.estClockUs += elapsedUs;
@@ -281,6 +287,23 @@ bool isFullRefreshDue() {
 
 void noteFullRefresh() {
     rtc.fullRefreshElapsedUs = 0;
+}
+
+bool isHeartbeatDue() {
+    return rtc.heartbeatElapsedUs >=
+           static_cast<int64_t>(HEARTBEAT_INTERVAL_US);
+}
+
+void noteHeartbeatSent() {
+    rtc.heartbeatElapsedUs = 0;
+}
+
+uint64_t heartbeatRemainingUs() {
+    int64_t interval = static_cast<int64_t>(HEARTBEAT_INTERVAL_US);
+    if (rtc.heartbeatElapsedUs >= interval) {
+        return 0;
+    }
+    return static_cast<uint64_t>(interval - rtc.heartbeatElapsedUs);
 }
 
 uint32_t bootCount() {

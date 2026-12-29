@@ -32,4 +32,25 @@ int selectRefreshIntervalSec(const std::vector<Departure>& departures,
     return coarseIntervalSec;
 }
 
+std::string deriveHeartbeatUrl(const std::string& beaconUrl) {
+    std::string url = beaconUrl;
+    while (!url.empty() && url.back() == '/') {
+        url.pop_back();
+    }
+    if (url.empty()) {
+        return "";
+    }
+    const std::string v1Beacon = "/v1/beacon";
+    if (url.size() >= v1Beacon.size() &&
+        url.compare(url.size() - v1Beacon.size(), v1Beacon.size(), v1Beacon) == 0) {
+        return url.substr(0, url.size() - v1Beacon.size()) + "/v1/heartbeat";
+    }
+    const std::string bareBeacon = "/beacon";
+    if (url.size() >= bareBeacon.size() &&
+        url.compare(url.size() - bareBeacon.size(), bareBeacon.size(), bareBeacon) == 0) {
+        return url.substr(0, url.size() - bareBeacon.size()) + "/heartbeat";
+    }
+    return url + "/v1/heartbeat";
+}
+
 }  // namespace oeffi

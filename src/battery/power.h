@@ -35,6 +35,7 @@ struct RtcState {
     int64_t fullRefreshElapsedUs;  // us accumulated since the last full refresh
     int32_t lastOtaDayKey;         // localDayKey of last daily OTA check, -1 = none
     int64_t fetchElapsedUs;        // us accumulated since the last fetch attempt
+    int64_t heartbeatElapsedUs;    // us accumulated since the last heartbeat
     int16_t lastRefreshYear;       // local calendar date of last fetch (0 = unset)
     uint8_t lastRefreshMonth;
     uint8_t lastRefreshDay;
@@ -104,6 +105,13 @@ void noteOtaCheck(int localDayKey);
 // noteFullRefresh() when one was scheduled.
 bool isFullRefreshDue();
 void noteFullRefresh();
+
+// Hourly liveness heartbeat pacing: true on the first wake after cold boot
+// and once HEARTBEAT_INTERVAL_US of slept time has accumulated since the last
+// successful heartbeat. heartbeatRemainingUs() returns 0 when due.
+bool isHeartbeatDue();
+void noteHeartbeatSent();
+uint64_t heartbeatRemainingUs();
 
 // RTC wake counter (bumped in begin(), survives deep sleep).
 uint32_t bootCount();

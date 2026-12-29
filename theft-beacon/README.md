@@ -1,37 +1,71 @@
 # theft-beacon
 
-Tiny beacon receiver for the Öffi Display battery variant's stolen mode. The
-device, when its home Wi-Fi disappears, scans for open networks and POSTs the
-scan results here so you can geo-locate it via the reported BSSIDs.
+Lightweight Go backend for the Öffi Display battery variant:
 
-Single static Go binary, `FROM scratch` image (~8 MB), no dependencies.
-Reports are appended to `DATA_DIR/<device-mac>.jsonl`, one JSON object per
-line with `received_at` and `remote_addr` added server-side.
+1. **Stolen-mode beacons**: when home Wi-Fi disappears, the display scans open
+   networks and POSTs BSSID/RSSI reports to `POST /v1/beacon`, stored in
+   `DATA_DIR/<device-mac>.jsonl`.
+2. **Hourly heartbeats**: during normal operation, the display pings
+   `POST /v1/heartbeat` once per hour. Pings are logged to SQLite
+   (`DATA_DIR/heartbeat.db`), viewable on `/admin` (last ping + last 24 pings),
+   and trigger an `ntfy.sh` notification if a heartbeat is more than 10 minutes
+   overdue.
+
+Single static Go binary (`CGO_ENABLED=0`), `FROM scratch` image with CA certs.
 
 ## Run
 
+Generate a bcrypt hash for the `/admin` password:
+
 ```sh
-echo 'BEACON_TOKEN=some-long-random-token' > .env
+docker compose build
+# Option A: raw bcrypt (escape each $ as $$ in .env for Docker Compose)
+docker compose run --rm theft-beacon -hash-password 'your-password'
+# Option B: base64-encoded bcrypt (no $ escaping needed in .env)
+docker compose run --rm theft-beacon -hash-password 'your-password' | base64 -w0
+```
+
+Create `.env`:
+
+```sh
+BEACON_TOKEN=some-long-random-token
+ADMIN_PASSWORD_HASH=<bcrypt-or-base64-bcrypt-hash>
+SESSION_SECRET=some-other-random-secret
+NTFY_URL=https://ntfy.example.com/oeffi-display
+# Optional ntfy auth (pick either token or user+pass):
+# NTFY_TOKEN=tk_...
+# NTFY_USER=...
+# NTFY_PASS=...
+# HEARTBEAT_INTERVAL=60m
+# HEARTBEAT_GRACE=10m
+```
+
+Start the service:
+
+```sh
 docker compose up -d --build
 ```
 
 Put a TLS-terminating reverse proxy (Caddy/Traefik/nginx) in front and point
 `THEFT_BEACON_URL` / `THEFT_BEACON_TOKEN` in `include/config_battery.h` (or
-matching `-D` build flags) at it. The beacon endpoint **must** return `204` on
-success — the firmware deliberately counts only 204 as delivered so captive
-portals answering `200` can't fake delivery.
+matching `-D` build flags / GitHub Actions vars & secrets) at it. The firmware
+automatically derives the heartbeat URL from `THEFT_BEACON_URL`
+(`.../v1/beacon` → `.../v1/heartbeat`) unless `HEARTBEAT_URL` is explicitly
+overridden. Both endpoints return `204` on success.
 
 ## API
 
-| Route                  | Auth | Description                              |
-|------------------------|------|------------------------------------------|
-| `POST /v1/beacon`      | yes  | Store a beacon, responds 204             |
-| `GET /v1/devices`      | yes  | List device MACs that have reported      |
-| `GET /v1/beacons?device=<mac>` | yes | Dump stored reports (NDJSON)     |
-| `GET /healthz`         | no   | Liveness                                 |
+| Route                           | Auth          | Description                                      |
+|---------------------------------|---------------|--------------------------------------------------|
+| `POST /v1/beacon`               | Bearer token  | Store a stolen-mode beacon, responds 204         |
+| `GET /v1/devices`               | Bearer token  | List device MACs that have reported beacons      |
+| `GET /v1/beacons?device=<mac>`  | Bearer token  | Dump stored beacon reports (NDJSON)              |
+| `POST /v1/heartbeat`            | Bearer token  | Log a heartbeat in SQLite, responds 204          |
+| `GET /admin`                    | Password cookie | Login page / dashboard (last ping + last 24)   |
+| `GET /healthz`                  | none          | Liveness                                         |
 
-Auth is `Authorization: Bearer $BEACON_TOKEN` when the env var is set
-(recommended; without it the endpoint is world-writable).
+Auth for `/v1/*` is `Authorization: Bearer $BEACON_TOKEN` when the env var is
+set (recommended; without it the endpoints are world-writable).
 
 ```sh
 curl -H "Authorization: Bearer $BEACON_TOKEN" \

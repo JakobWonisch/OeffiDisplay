@@ -7,6 +7,7 @@
 #include "config.h"
 #include "display.h"
 #include "display_state.h"
+#include "heartbeat.h"
 #include "networking.h"
 #include "ota_updater.h"
 #include "persistence.h"
@@ -168,6 +169,12 @@ bool fetchAndCache() {
     return true;
 }
 
+void maybeSendHeartbeat() {
+    if (battery_power::isHeartbeatDue() && heartbeat::send()) {
+        battery_power::noteHeartbeatSent();
+    }
+}
+
 // Advances the RTC paging state and repaints the changed field windows from
 // the cached departures — no Wi-Fi involved. Returns true when at least one
 // departure row was shown.
@@ -316,6 +323,7 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
                 }
             }
             fetchFailed = !fetchAndCache();
+            maybeSendHeartbeat();
         } else {
             display.showLines("Update-Prüfung", "WLAN Fehler", truncSsid.c_str());
             delay(3000);
@@ -343,7 +351,8 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
         static_cast<uint64_t>(refreshIntervalSec) * 1000000ULL;
     if (!alreadyFetched &&
         (wifiConnected || forceFetch || theft::isStolenMode() ||
-         (haveCreds && (quietActive || battery_power::isFetchDue(fetchIntervalUs))))) {
+         (haveCreds && (quietActive || battery_power::isFetchDue(fetchIntervalUs) ||
+                        battery_power::isHeartbeatDue())))) {
         battery_power::noteFetchAttempt();
         bool connected =
             wifiConnected || battery_power::connectWifi(wifiSsid, wifiPass);
@@ -362,6 +371,7 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
                                                  quiet.endMin);
             }
             fetchFailed = !fetchAndCache();
+            maybeSendHeartbeat();
             if (!oeffi::isDevVersion(FIRMWARE_VERSION)) {
                 int dayKey = oeffi_clock::localDayKey();
                 int curMin = oeffi_clock::minutesOfDay();
@@ -383,6 +393,7 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
                     theft::clearHomeMisses();
                     battery_power::markFirmwareValidOnce();
                     fetchFailed = !fetchAndCache();
+                    maybeSendHeartbeat();
                 } else {
                     display.hibernate();
                     battery_power::sleepDeep(STOLEN_WAKE_INTERVAL_US);
@@ -395,10 +406,17 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
 
     bool hadDepartures = renderDepartureRows(haveCreds, fetchFailed);
 
-    if (quietActive) {
-        return static_cast<uint64_t>(quiet.intervalMin) * 60ULL * 1000000ULL;
+    uint64_t sleepUs =
+        quietActive
+            ? static_cast<uint64_t>(quiet.intervalMin) * 60ULL * 1000000ULL
+            : (hadDepartures ? WAKE_INTERVAL_US : IDLE_WAKE_INTERVAL_US);
+    if (haveCreds && !theft::isStolenMode()) {
+        uint64_t hbRem = battery_power::heartbeatRemainingUs();
+        if (hbRem > 0 && hbRem < sleepUs) {
+            sleepUs = hbRem < WAKE_INTERVAL_US ? WAKE_INTERVAL_US : hbRem;
+        }
     }
-    return hadDepartures ? WAKE_INTERVAL_US : IDLE_WAKE_INTERVAL_US;
+    return sleepUs;
 }
 
 void setup() {

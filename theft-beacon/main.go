@@ -1,15 +1,27 @@
-// theft-beacon receives Wi-Fi scan beacons from a stolen Öffi Display and
-// appends them to per-device JSONL files for later geolocation lookup.
+// theft-beacon receives Wi-Fi scan beacons (stolen mode) and hourly liveness
+// heartbeats from the Öffi Display battery variant.
 //
 // Env:
-//   LISTEN_ADDR    listen address            (default ":8080")
-//   DATA_DIR       where JSONL files go      (default "/data")
-//   BEACON_TOKEN   shared bearer token; if set, requests without
-//                  "Authorization: Bearer <token>" are rejected
+//   LISTEN_ADDR         listen address                         (default ":8080")
+//   DATA_DIR            where JSONL beacons & SQLite DB go     (default "/data")
+//   DB_PATH             SQLite DB path                         (default "<DATA_DIR>/heartbeat.db")
+//   BEACON_TOKEN        shared bearer token for /v1/* routes
+//   ADMIN_PASSWORD_HASH bcrypt hash (or base64 bcrypt) for /admin login
+//   SESSION_SECRET      optional HMAC key for /admin session cookies
+//   HEARTBEAT_INTERVAL  expected heartbeat period              (default "60m")
+//   HEARTBEAT_GRACE     overdue grace before ntfy alert        (default "10m")
+//   NTFY_URL            ntfy topic URL for overdue alerts      (e.g. "https://ntfy.example.com/oeffi")
+//   NTFY_TOKEN          optional Bearer token for ntfy
+//   NTFY_USER           optional Basic auth user for ntfy
+//   NTFY_PASS           optional Basic auth password for ntfy
 package main
 
 import (
+	"context"
+	"crypto/subtle"
 	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -21,22 +33,43 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 const maxBodyBytes = 64 * 1024
 
-var (
-	dataDir     = envOr("DATA_DIR", "/data")
-	beaconToken = os.Getenv("BEACON_TOKEN")
-	deviceRe    = regexp.MustCompile(`^[0-9a-fA-F:-]{1,32}$`)
-	filesMu     sync.Mutex // serializes appends; cheap at beacon rates
-)
+var deviceRe = regexp.MustCompile(`^[0-9a-fA-F:-]{1,32}$`)
+
+type server struct {
+	dataDir        string
+	beaconToken    string
+	adminPassHash  []byte
+	sessionSecret  []byte
+	store          *HeartbeatStore
+	ntfyCfg        NtfyConfig
+	filesMu        sync.Mutex // serializes beacon JSONL appends
+	now            func() time.Time
+	loginFailDelay time.Duration
+}
 
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
 	}
 	return fallback
+}
+
+func envDuration(key string, fallback time.Duration) time.Duration {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		log.Fatalf("invalid %s=%q: must be a positive Go duration (e.g. 60m, 10m)", key, v)
+	}
+	return d
 }
 
 func clientIP(r *http.Request) string {
@@ -50,19 +83,21 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
-func authorized(r *http.Request) bool {
-	if beaconToken == "" {
+func (s *server) authorized(r *http.Request) bool {
+	if s.beaconToken == "" {
 		return true
 	}
-	return r.Header.Get("Authorization") == "Bearer "+beaconToken
+	expected := "Bearer " + s.beaconToken
+	got := r.Header.Get("Authorization")
+	return subtle.ConstantTimeCompare([]byte(got), []byte(expected)) == 1
 }
 
-func handleBeacon(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleBeacon(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !authorized(r) {
+	if !s.authorized(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -83,7 +118,7 @@ func handleBeacon(w http.ResponseWriter, r *http.Request) {
 	wifiCount, _ := rep["wifis"].([]any)
 
 	entry := map[string]any{
-		"received_at": time.Now().UTC().Format(time.RFC3339),
+		"received_at": s.now().UTC().Format(time.RFC3339),
 		"remote_addr": clientIP(r),
 		"report":      rep,
 	}
@@ -93,9 +128,9 @@ func handleBeacon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filesMu.Lock()
-	defer filesMu.Unlock()
-	path := filepath.Join(dataDir, device+".jsonl")
+	s.filesMu.Lock()
+	defer s.filesMu.Unlock()
+	path := filepath.Join(s.dataDir, device+".jsonl")
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		log.Printf("open %s: %v", path, err)
@@ -115,8 +150,8 @@ func handleBeacon(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleBeacons dumps the stored JSONL for ?device=<mac> (auth required).
-func handleBeacons(w http.ResponseWriter, r *http.Request) {
-	if !authorized(r) {
+func (s *server) handleBeacons(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -125,7 +160,7 @@ func handleBeacons(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing/bad device param", http.StatusBadRequest)
 		return
 	}
-	f, err := os.Open(filepath.Join(dataDir, device+".jsonl"))
+	f, err := os.Open(filepath.Join(s.dataDir, device+".jsonl"))
 	if err != nil {
 		http.Error(w, "no beacons for device", http.StatusNotFound)
 		return
@@ -136,12 +171,12 @@ func handleBeacons(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleDevices lists device IDs that have reported (auth required).
-func handleDevices(w http.ResponseWriter, r *http.Request) {
-	if !authorized(r) {
+func (s *server) handleDevices(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	entries, err := os.ReadDir(dataDir)
+	entries, err := os.ReadDir(s.dataDir)
 	if err != nil {
 		http.Error(w, "list error", http.StatusInternalServerError)
 		return
@@ -156,24 +191,137 @@ func handleDevices(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(devices)
 }
 
+// handleHeartbeat records a liveness ping in SQLite (auth required).
+// The request body is optional; if JSON with a valid "device" string is sent,
+// it is stored alongside the timestamp and client IP.
+func (s *server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	var device string
+	var payload struct {
+		Device string `json:"device"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if err := dec.Decode(&payload); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, "bad heartbeat", http.StatusBadRequest)
+		return
+	}
+	if payload.Device != "" && deviceRe.MatchString(payload.Device) {
+		device = payload.Device
+	}
+
+	ip := clientIP(r)
+	if _, err := s.store.Record(s.now().UTC(), device, ip); err != nil {
+		log.Printf("heartbeat store error: %v", err)
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	log.Printf("heartbeat from %q via %s", device, ip)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/beacon", s.handleBeacon)
+	mux.HandleFunc("/v1/beacons", s.handleBeacons)
+	mux.HandleFunc("/v1/devices", s.handleDevices)
+	mux.HandleFunc("/v1/heartbeat", s.handleHeartbeat)
+	mux.HandleFunc("/admin", s.handleAdmin)
+	mux.HandleFunc("/admin/login", s.handleAdminLogin)
+	mux.HandleFunc("/admin/logout", s.handleAdminLogout)
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	return mux
+}
+
+func runHashPassword(args []string) {
+	var pw string
+	if len(args) > 0 {
+		pw = args[0]
+	} else {
+		raw, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			log.Fatalf("read stdin: %v", err)
+		}
+		pw = strings.TrimRight(string(raw), "\r\n")
+	}
+	if pw == "" {
+		log.Fatal("usage: theft-beacon -hash-password <password>  (or pipe password on stdin)")
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
+	if err != nil {
+		log.Fatalf("bcrypt: %v", err)
+	}
+	fmt.Println(string(hash))
+}
+
 func main() {
+	hashPw := flag.Bool("hash-password", false, "generate a bcrypt hash for ADMIN_PASSWORD_HASH and exit")
+	flag.Parse()
+	if *hashPw {
+		runHashPassword(flag.Args())
+		return
+	}
+
+	dataDir := envOr("DATA_DIR", "/data")
+	dbPath := envOr("DB_PATH", filepath.Join(dataDir, "heartbeat.db"))
+	beaconToken := os.Getenv("BEACON_TOKEN")
+
 	if beaconToken == "" {
-		log.Print("WARNING: BEACON_TOKEN unset — accepting unauthenticated beacons")
+		log.Print("WARNING: BEACON_TOKEN unset — accepting unauthenticated beacons and heartbeats")
 	}
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		log.Fatalf("data dir: %v", err)
 	}
-	fmt.Printf("theft-beacon storing to %s\n", dataDir)
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/beacon", handleBeacon)
-	mux.HandleFunc("/v1/beacons", handleBeacons)
-	mux.HandleFunc("/v1/devices", handleDevices)
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
+	adminPassHash, err := parsePasswordHash(os.Getenv("ADMIN_PASSWORD_HASH"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if len(adminPassHash) == 0 {
+		log.Print("ADMIN_PASSWORD_HASH unset — /admin disabled")
+	}
 
+	store, err := openHeartbeatStore(dbPath)
+	if err != nil {
+		log.Fatalf("heartbeat store: %v", err)
+	}
+	defer store.Close()
+
+	ntfyCfg := NtfyConfig{
+		URL:      os.Getenv("NTFY_URL"),
+		Token:    os.Getenv("NTFY_TOKEN"),
+		User:     os.Getenv("NTFY_USER"),
+		Pass:     os.Getenv("NTFY_PASS"),
+		Interval: envDuration("HEARTBEAT_INTERVAL", 60*time.Minute),
+		Grace:    envDuration("HEARTBEAT_GRACE", 10*time.Minute),
+	}
+
+	srv := &server{
+		dataDir:        dataDir,
+		beaconToken:    beaconToken,
+		adminPassHash:  adminPassHash,
+		sessionSecret:  initSessionSecret(os.Getenv("SESSION_SECRET")),
+		store:          store,
+		ntfyCfg:        ntfyCfg,
+		now:            func() time.Time { return time.Now().UTC() },
+		loginFailDelay: 500 * time.Millisecond,
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	startOverdueMonitor(ctx, store, ntfyCfg, time.Minute)
+
+	fmt.Printf("theft-beacon storing beacons to %s and heartbeats to %s\n", dataDir, dbPath)
 	addr := envOr("LISTEN_ADDR", ":8080")
 	log.Printf("listening on %s", addr)
-	log.Fatal(http.ListenAndServe(addr, mux))
+	log.Fatal(http.ListenAndServe(addr, srv.routes()))
 }

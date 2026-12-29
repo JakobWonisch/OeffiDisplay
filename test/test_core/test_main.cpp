@@ -605,6 +605,25 @@ void test_github_release_filter() {
         info.downloadUrl.c_str());
 }
 
+void test_derive_heartbeat_url() {
+    TEST_ASSERT_EQUAL_STRING(
+        "https://beacon.example.com/v1/heartbeat",
+        deriveHeartbeatUrl("https://beacon.example.com/v1/beacon").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://beacon.example.com/v1/heartbeat",
+        deriveHeartbeatUrl("https://beacon.example.com/v1/beacon/").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://beacon.example.com/heartbeat",
+        deriveHeartbeatUrl("https://beacon.example.com/beacon").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://beacon.example.com/v1/heartbeat",
+        deriveHeartbeatUrl("https://beacon.example.com").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://beacon.example.com/v1/heartbeat",
+        deriveHeartbeatUrl("https://beacon.example.com/").c_str());
+    TEST_ASSERT_EQUAL_STRING("", deriveHeartbeatUrl("").c_str());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parse_stops_query);
@@ -629,5 +648,6 @@ int main() {
     RUN_TEST(test_semver_comparison);
     RUN_TEST(test_dev_version);
     RUN_TEST(test_github_release_filter);
+    RUN_TEST(test_derive_heartbeat_url);
     return UNITY_END();
 }

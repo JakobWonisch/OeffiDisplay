@@ -98,6 +98,10 @@ std::string stopsToJson(const std::vector<StopConfig>& stops);
 std::vector<StopConfig> stopsFromJson(const std::string& json);
 std::string buildWienerLinienUrl(const std::vector<StopConfig>& stops);
 
+// Derives the heartbeat endpoint URL from THEFT_BEACON_URL (e.g.
+// ".../v1/beacon" -> ".../v1/heartbeat"). Returns empty if beaconUrl is empty.
+std::string deriveHeartbeatUrl(const std::string& beaconUrl);
+
 // UTF-8 helpers (never split multi-byte characters like äöüß)
 std::string utf8Truncate(const std::string& s, size_t maxChars);
 size_t utf8Length(const std::string& s);
