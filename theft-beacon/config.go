@@ -429,12 +429,11 @@ func handleAdminDeviceByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	configsMu.Lock()
-	defer configsMu.Unlock()
-
 	switch r.Method {
 	case http.MethodGet:
+		configsMu.Lock()
 		rec, ok, err := loadDeviceRecordLocked(uuid)
+		configsMu.Unlock()
 		if err != nil {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
@@ -447,6 +446,16 @@ func handleAdminDeviceByID(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(toDeviceView(rec))
 
 	case http.MethodPut:
+		var upd adminDeviceUpdate
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+		if err := dec.Decode(&upd); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+
+		configsMu.Lock()
+		defer configsMu.Unlock()
+
 		rec, ok, err := loadDeviceRecordLocked(uuid)
 		if err != nil {
 			http.Error(w, "store error", http.StatusInternalServerError)
@@ -454,12 +463,6 @@ func handleAdminDeviceByID(w http.ResponseWriter, r *http.Request) {
 		}
 		if !ok {
 			http.Error(w, "device not found", http.StatusNotFound)
-			return
-		}
-		var upd adminDeviceUpdate
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
-		if err := dec.Decode(&upd); err != nil {
-			http.Error(w, "bad json", http.StatusBadRequest)
 			return
 		}
 		if upd.Name != nil {
@@ -477,7 +480,9 @@ func handleAdminDeviceByID(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(toDeviceView(rec))
 
 	case http.MethodDelete:
+		configsMu.Lock()
 		err := os.Remove(configPath(uuid))
+		configsMu.Unlock()
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				http.Error(w, "device not found", http.StatusNotFound)
