@@ -10,7 +10,7 @@
 services:
   homebase:
     build: .
-    restart: unless-stopped
+    restart: always
     environment:
       HOMEBASE_TOKEN: ${HOMEBASE_TOKEN:?Set HOMEBASE_TOKEN in .env or the environment}
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
