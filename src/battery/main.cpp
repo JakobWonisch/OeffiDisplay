@@ -353,14 +353,17 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
         cachedDepartures, COARSE_REFRESH_INTERVAL_SEC, fineRefreshSec,
         FINE_REFRESH_THRESHOLD_MIN);
     uint64_t fetchIntervalUs =
-        static_cast<uint64_t>(refreshIntervalSec) * 1000000ULL;
+        quietActive
+            ? static_cast<uint64_t>(quiet.intervalMin) * 60ULL * 1000000ULL
+            : static_cast<uint64_t>(refreshIntervalSec) * 1000000ULL;
+    bool fetchDue = wifiConnected || forceFetch || theft::isStolenMode() ||
+                    (haveCreds && battery_power::isFetchDue(fetchIntervalUs));
     bool heartbeatDue =
-        heartbeat::isConfigured() && battery_power::isHeartbeatDue();
-    if (!alreadyFetched &&
-        (wifiConnected || forceFetch || theft::isStolenMode() ||
-         (haveCreds && (quietActive || battery_power::isFetchDue(fetchIntervalUs) ||
-                        heartbeatDue)))) {
-        battery_power::noteFetchAttempt();
+        haveCreds && heartbeat::isConfigured() && battery_power::isHeartbeatDue();
+    if (!alreadyFetched && (fetchDue || heartbeatDue)) {
+        if (fetchDue) {
+            battery_power::noteFetchAttempt();
+        }
         bool connected =
             wifiConnected || battery_power::connectWifi(wifiSsid, wifiPass);
         if (connected) {
@@ -377,7 +380,9 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
                 quietActive = oeffi::isQuietTime(h * 60 + m, quiet.startMin,
                                                  quiet.endMin);
             }
-            fetchFailed = !fetchAndCache();
+            if (fetchDue) {
+                fetchFailed = !fetchAndCache();
+            }
             maybeSendHeartbeat();
             if (!oeffi::isDevVersion(FIRMWARE_VERSION)) {
                 int dayKey = oeffi_clock::localDayKey();
