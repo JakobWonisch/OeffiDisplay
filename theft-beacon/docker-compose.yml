@@ -8,13 +8,13 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     environment:
-      BEACON_TOKEN: ${BEACON_TOKEN:?Set BEACON_TOKEN in .env or the environment}
+      HOMEBASE_TOKEN: ${HOMEBASE_TOKEN:-${BEACON_TOKEN:?Set HOMEBASE_TOKEN in .env or the environment}}
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
       NTFY_URL: ${NTFY_URL:-}
-      NTFY_TOKEN: ${NTFY_TOKEN:-}
       NTFY_USER: ${NTFY_USER:-}
       NTFY_PASS: ${NTFY_PASS:-}
+      NTFY_TOKEN: ${NTFY_TOKEN:-}
       HEARTBEAT_INTERVAL: ${HEARTBEAT_INTERVAL:-60m}
       HEARTBEAT_GRACE: ${HEARTBEAT_GRACE:-10m}
       # DATA_DIR: /data

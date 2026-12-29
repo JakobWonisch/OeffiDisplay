@@ -5,7 +5,7 @@
 //   LISTEN_ADDR         listen address                         (default ":8080")
 //   DATA_DIR            where JSONL beacons & SQLite DB go     (default "/data")
 //   DB_PATH             SQLite DB path                         (default "<DATA_DIR>/heartbeat.db")
-//   BEACON_TOKEN        shared bearer token for /v1/* routes
+//   HOMEBASE_TOKEN      shared bearer token for /v1/* routes (falls back to BEACON_TOKEN)
 //   ADMIN_PASSWORD_HASH bcrypt hash (or base64 bcrypt) for /admin login
 //   SESSION_SECRET      optional HMAC key for /admin session cookies
 //   HEARTBEAT_INTERVAL  expected heartbeat period              (default "60m")
@@ -274,10 +274,10 @@ func main() {
 
 	dataDir := envOr("DATA_DIR", "/data")
 	dbPath := envOr("DB_PATH", filepath.Join(dataDir, "heartbeat.db"))
-	beaconToken := os.Getenv("BEACON_TOKEN")
+	beaconToken := envOr("HOMEBASE_TOKEN", os.Getenv("BEACON_TOKEN"))
 
 	if beaconToken == "" {
-		log.Print("WARNING: BEACON_TOKEN unset — accepting unauthenticated beacons and heartbeats")
+		log.Print("WARNING: HOMEBASE_TOKEN unset — accepting unauthenticated beacons and heartbeats")
 	}
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		log.Fatalf("data dir: %v", err)

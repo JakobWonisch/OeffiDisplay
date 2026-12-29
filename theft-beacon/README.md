@@ -28,14 +28,14 @@ docker compose run --rm theft-beacon -hash-password 'your-password' | base64 -w0
 Create `.env`:
 
 ```sh
-BEACON_TOKEN=some-long-random-token
+HOMEBASE_TOKEN=some-long-random-token
 ADMIN_PASSWORD_HASH=<bcrypt-or-base64-bcrypt-hash>
 SESSION_SECRET=some-other-random-secret
 NTFY_URL=https://ntfy.example.com/oeffi-display
-# Optional ntfy auth (pick either token or user+pass):
+# Optional ntfy auth (username+password or bearer token):
+NTFY_USER=your-ntfy-user
+NTFY_PASS=your-ntfy-password
 # NTFY_TOKEN=tk_...
-# NTFY_USER=...
-# NTFY_PASS=...
 # HEARTBEAT_INTERVAL=60m
 # HEARTBEAT_GRACE=10m
 ```
@@ -47,11 +47,12 @@ docker compose up -d --build
 ```
 
 Put a TLS-terminating reverse proxy (Caddy/Traefik/nginx) in front and point
-`THEFT_BEACON_URL` / `THEFT_BEACON_TOKEN` in `include/config_battery.h` (or
-matching `-D` build flags / GitHub Actions vars & secrets) at it. The firmware
-automatically derives the heartbeat URL from `THEFT_BEACON_URL`
-(`.../v1/beacon` → `.../v1/heartbeat`) unless `HEARTBEAT_URL` is explicitly
-overridden. Both endpoints return `204` on success.
+`HOMEBASE_URL` / `HOMEBASE_TOKEN` in `include/config_battery.h` (or matching
+`-D` build flags / GitHub Actions vars & secrets) at it (e.g.
+`https://homebase.example.com`). The firmware derives `/v1/beacon` and
+`/v1/heartbeat` from `HOMEBASE_URL` (legacy `THEFT_BEACON_URL` /
+`THEFT_BEACON_TOKEN` / `BEACON_TOKEN` names continue to work as fallbacks).
+Both endpoints return `204` on success.
 
 ## API
 

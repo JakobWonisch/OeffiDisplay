@@ -15,14 +15,16 @@ namespace {
 std::string resolveUrl() {
     return strlen(HEARTBEAT_URL) > 0
                ? std::string(HEARTBEAT_URL)
-               : oeffi::deriveHeartbeatUrl(THEFT_BEACON_URL);
+               : oeffi::deriveHeartbeatUrl(HOMEBASE_URL);
 }
 
 }  // namespace
 
 bool isConfigured() {
     std::string url = resolveUrl();
-    return !url.empty() && url.find("://beacon.example.com") == std::string::npos;
+    return !url.empty() &&
+           url.find("://homebase.example.com") == std::string::npos &&
+           url.find("://beacon.example.com") == std::string::npos;
 }
 
 bool send() {
@@ -45,8 +47,8 @@ bool send() {
     }
     http.addHeader("Content-Type", "application/json");
     http.addHeader("User-Agent", "OeffiDisplay-heartbeat/" FIRMWARE_VERSION);
-    if (strlen(THEFT_BEACON_TOKEN) > 0) {
-        http.addHeader("Authorization", "Bearer " THEFT_BEACON_TOKEN);
+    if (strlen(HOMEBASE_TOKEN) > 0) {
+        http.addHeader("Authorization", "Bearer " HOMEBASE_TOKEN);
     }
 
     String payload = "{\"device\":\"" + WiFi.macAddress() + "\"}";

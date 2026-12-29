@@ -605,22 +605,33 @@ void test_github_release_filter() {
         info.downloadUrl.c_str());
 }
 
-void test_derive_heartbeat_url() {
+void test_derive_homebase_urls() {
     TEST_ASSERT_EQUAL_STRING(
-        "https://beacon.example.com/v1/heartbeat",
-        deriveHeartbeatUrl("https://beacon.example.com/v1/beacon").c_str());
+        "https://homebase.example.com/v1/beacon",
+        deriveBeaconUrl("https://homebase.example.com").c_str());
     TEST_ASSERT_EQUAL_STRING(
-        "https://beacon.example.com/v1/heartbeat",
-        deriveHeartbeatUrl("https://beacon.example.com/v1/beacon/").c_str());
+        "https://homebase.example.com/v1/beacon",
+        deriveBeaconUrl("https://homebase.example.com/").c_str());
     TEST_ASSERT_EQUAL_STRING(
-        "https://beacon.example.com/heartbeat",
-        deriveHeartbeatUrl("https://beacon.example.com/beacon").c_str());
+        "https://homebase.example.com/v1/beacon",
+        deriveBeaconUrl("https://homebase.example.com/v1/beacon").c_str());
+    TEST_ASSERT_EQUAL_STRING("", deriveBeaconUrl("").c_str());
+
     TEST_ASSERT_EQUAL_STRING(
-        "https://beacon.example.com/v1/heartbeat",
-        deriveHeartbeatUrl("https://beacon.example.com").c_str());
+        "https://homebase.example.com/v1/heartbeat",
+        deriveHeartbeatUrl("https://homebase.example.com").c_str());
     TEST_ASSERT_EQUAL_STRING(
-        "https://beacon.example.com/v1/heartbeat",
-        deriveHeartbeatUrl("https://beacon.example.com/").c_str());
+        "https://homebase.example.com/v1/heartbeat",
+        deriveHeartbeatUrl("https://homebase.example.com/").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://homebase.example.com/v1/heartbeat",
+        deriveHeartbeatUrl("https://homebase.example.com/v1/beacon").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://homebase.example.com/v1/heartbeat",
+        deriveHeartbeatUrl("https://homebase.example.com/v1/beacon/").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://homebase.example.com/heartbeat",
+        deriveHeartbeatUrl("https://homebase.example.com/beacon").c_str());
     TEST_ASSERT_EQUAL_STRING("", deriveHeartbeatUrl("").c_str());
 }
 
@@ -648,6 +659,6 @@ int main() {
     RUN_TEST(test_semver_comparison);
     RUN_TEST(test_dev_version);
     RUN_TEST(test_github_release_filter);
-    RUN_TEST(test_derive_heartbeat_url);
+    RUN_TEST(test_derive_homebase_urls);
     return UNITY_END();
 }

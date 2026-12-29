@@ -85,21 +85,30 @@ static constexpr uint32_t STOLEN_OPEN_WIFI_TIMEOUT_MS = 8000;
 static constexpr uint32_t STOLEN_DHCP_TIMEOUT_MS = 5000;
 static constexpr uint32_t STOLEN_BEACON_TIMEOUT_MS = 10000;
 
-// Beacon endpoint + shared secret. Override via build_flags, e.g.
-//   -DTHEFT_BEACON_URL=\"https://beacon.example.com/v1/beacon\"
-//   -DTHEFT_BEACON_TOKEN=\"...\"
-// (or put them in a platformio `extra_configs` ini kept out of git).
-#ifndef THEFT_BEACON_URL
-#define THEFT_BEACON_URL "https://beacon.example.com/v1/beacon"
+// Homebase backend base URL + shared bearer token (used for both stolen-mode
+// beacons at /v1/beacon and hourly heartbeats at /v1/heartbeat). Override via
+// build_flags or env vars, e.g.
+//   -DHOMEBASE_URL=\"https://homebase.example.com\"
+//   -DHOMEBASE_TOKEN=\"...\"
+// Legacy THEFT_BEACON_URL / THEFT_BEACON_TOKEN defines remain supported as
+// fallbacks.
+#ifndef HOMEBASE_URL
+#ifdef THEFT_BEACON_URL
+#define HOMEBASE_URL THEFT_BEACON_URL
+#else
+#define HOMEBASE_URL "https://homebase.example.com"
 #endif
-#ifndef THEFT_BEACON_TOKEN
-#define THEFT_BEACON_TOKEN ""
+#endif
+#ifndef HOMEBASE_TOKEN
+#ifdef THEFT_BEACON_TOKEN
+#define HOMEBASE_TOKEN THEFT_BEACON_TOKEN
+#else
+#define HOMEBASE_TOKEN ""
+#endif
 #endif
 
-// Hourly liveness heartbeat sent to the same backend as the theft beacon so
-// the server can track battery life and alert when the display goes offline.
-// When HEARTBEAT_URL is empty, the endpoint is derived from THEFT_BEACON_URL
-// (".../v1/beacon" -> ".../v1/heartbeat") and shares THEFT_BEACON_TOKEN.
+// Hourly liveness heartbeat sent to HOMEBASE_URL/v1/heartbeat so the server
+// can track battery life and alert when the display goes offline.
 static constexpr uint64_t HEARTBEAT_INTERVAL_US =
     60ULL * 60ULL * 1000ULL * 1000ULL;  // 1 h
 static constexpr uint64_t HEARTBEAT_RETRY_US =

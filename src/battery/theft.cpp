@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "config.h"
+#include "oeffi_types.h"
 #include "power.h"
 
 namespace theft {
@@ -165,13 +166,14 @@ bool sendBeacon(const String& payload) {
     http.setTimeout(STOLEN_BEACON_TIMEOUT_MS);
     http.setReuse(false);
 
-    if (!http.begin(client, THEFT_BEACON_URL)) {
+    std::string url = oeffi::deriveBeaconUrl(HOMEBASE_URL);
+    if (url.empty() || !http.begin(client, url.c_str())) {
         return false;
     }
     http.addHeader("Content-Type", "application/json");
     http.addHeader("User-Agent", "OeffiDisplay-beacon/" FIRMWARE_VERSION);
-    if (strlen(THEFT_BEACON_TOKEN) > 0) {
-        http.addHeader("Authorization", "Bearer " THEFT_BEACON_TOKEN);
+    if (strlen(HOMEBASE_TOKEN) > 0) {
+        http.addHeader("Authorization", "Bearer " HOMEBASE_TOKEN);
     }
 
     int code = http.POST(payload);

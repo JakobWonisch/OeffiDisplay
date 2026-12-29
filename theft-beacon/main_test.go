@@ -299,3 +299,26 @@ func TestOverdueNtfyNotification(t *testing.T) {
 		t.Fatalf("unexpected ntfy headers: %+v", requests[0])
 	}
 }
+
+func TestNtfyBasicAuth(t *testing.T) {
+	var gotUser, gotPass string
+	var ok bool
+	ntfySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUser, gotPass, ok = r.BasicAuth()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ntfySrv.Close()
+
+	cfg := NtfyConfig{
+		URL:        ntfySrv.URL + "/oeffi",
+		User:       "jakob",
+		Pass:       "my-ntfy-pass",
+		HTTPClient: ntfySrv.Client(),
+	}
+	if err := sendNtfyNotification(context.Background(), cfg, "Test", "Body"); err != nil {
+		t.Fatalf("sendNtfyNotification: %v", err)
+	}
+	if !ok || gotUser != "jakob" || gotPass != "my-ntfy-pass" {
+		t.Fatalf("expected basic auth jakob/my-ntfy-pass, got ok=%v user=%q pass=%q", ok, gotUser, gotPass)
+	}
+}
