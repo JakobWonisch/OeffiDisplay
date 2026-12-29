@@ -95,6 +95,7 @@ static constexpr uint32_t STOLEN_BEACON_TIMEOUT_MS = 10000;
 #ifndef HOMEBASE_URL
 #ifdef THEFT_BEACON_URL
 #define HOMEBASE_URL THEFT_BEACON_URL
+#define HOMEBASE_URL_FROM_LEGACY_BEACON 1
 #else
 #define HOMEBASE_URL "https://homebase.example.com"
 #endif

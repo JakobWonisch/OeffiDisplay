@@ -166,7 +166,11 @@ bool sendBeacon(const String& payload) {
     http.setTimeout(STOLEN_BEACON_TIMEOUT_MS);
     http.setReuse(false);
 
+#ifdef HOMEBASE_URL_FROM_LEGACY_BEACON
+    std::string url = THEFT_BEACON_URL;
+#else
     std::string url = oeffi::deriveBeaconUrl(HOMEBASE_URL);
+#endif
     if (url.empty() || !http.begin(client, url.c_str())) {
         return false;
     }
