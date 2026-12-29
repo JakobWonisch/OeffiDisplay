@@ -225,6 +225,32 @@ func TestAdminAPIAuthAndCRUD(t *testing.T) {
 		t.Fatalf("device did not see admin update: %+v", cfg)
 	}
 
+	// Admin PUT with oversized station list (>4000 bytes JSON) is rejected with 400
+	bigStops := make([]StopConfig, 0, 120)
+	for i := 0; i < 120; i++ {
+		bigStops = append(bigStops, StopConfig{
+			StopID: "60201000",
+			Directions: []DirectionFilter{
+				{LineID: "214433700", DirectionID: "1", RBL: "4101"},
+			},
+		})
+	}
+	bigPayload, _ := json.Marshal(adminDeviceUpdate{
+		Config: &RemoteConfig{
+			Stops:          bigStops,
+			DisplayMode:    "one_line",
+			FineRefreshSec: 30,
+			QuietTime:      QuietTime{StartMin: 60, EndMin: 300, IntervalMin: 15},
+		},
+	})
+	bigReq, _ := http.NewRequest(http.MethodPut, srv.URL+"/admin/api/devices/"+uuid, bytes.NewReader(bigPayload))
+	bigReq.AddCookie(sessionCookie)
+	resp, _ = client.Do(bigReq)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for oversized stops list, got %d", resp.StatusCode)
+	}
+
 	// Admin deletes device
 	delReq, _ := http.NewRequest(http.MethodDelete, srv.URL+"/admin/api/devices/"+uuid, nil)
 	delReq.AddCookie(sessionCookie)

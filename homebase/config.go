@@ -20,6 +20,8 @@ import (
 //go:embed stops.json.gz
 var stopsJSONGz []byte
 
+const maxStopsJSONBytes = 4000 // ESP32 NVS putString limit (including NUL terminator)
+
 var (
 	uuidRe   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	digitsRe = regexp.MustCompile(`^[0-9]+$`)
@@ -434,7 +436,12 @@ func (s *server) handleAdminDeviceByID(w http.ResponseWriter, r *http.Request) {
 			rec.Name = sanitizeMeta(*upd.Name, 64)
 		}
 		if upd.Config != nil {
-			rec.Config = normalizeConfig(*upd.Config)
+			normalized := normalizeConfig(*upd.Config)
+			if stopsJSON, err := json.Marshal(normalized.Stops); err != nil || len(stopsJSON) >= maxStopsJSONBytes {
+				http.Error(w, "station list exceeds device storage limit (4000 bytes)", http.StatusBadRequest)
+				return
+			}
+			rec.Config = normalized
 		}
 		rec.UpdatedAt = s.now().UTC().Format(time.RFC3339)
 		if err := s.saveDeviceRecordLocked(rec); err != nil {
