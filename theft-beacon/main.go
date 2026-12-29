@@ -310,7 +310,7 @@ func main() {
 		dataDir:        dataDir,
 		beaconToken:    beaconToken,
 		adminPassHash:  adminPassHash,
-		sessionSecret:  initSessionSecret(os.Getenv("SESSION_SECRET")),
+		sessionSecret:  initSessionSecret(os.Getenv("SESSION_SECRET"), adminPassHash),
 		store:          store,
 		ntfyCfg:        ntfyCfg,
 		now:            func() time.Time { return time.Now().UTC() },

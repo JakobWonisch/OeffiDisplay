@@ -37,7 +37,7 @@ func newTestServer(t *testing.T, adminPassword string, clock *time.Time) *server
 		dataDir:       dir,
 		beaconToken:   "secret-token",
 		adminPassHash: hash,
-		sessionSecret: initSessionSecret("test-session-secret"),
+		sessionSecret: initSessionSecret("test-session-secret", hash),
 		store:         store,
 		ntfyCfg: NtfyConfig{
 			Interval: 60 * time.Minute,
@@ -188,6 +188,21 @@ func TestAdminAuthAndLast24Pings(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("expected 303 on logout, got %d", rec.Code)
+	}
+
+	// Rotating ADMIN_PASSWORD_HASH with the same SESSION_SECRET invalidates old cookies.
+	newHash, err := bcrypt.GenerateFromPassword([]byte("new-password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.adminPassHash = newHash
+	srv.sessionSecret = initSessionSecret("test-session-secret", newHash)
+	req = httptest.NewRequest(http.MethodGet, "/admin", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "Sign in") {
+		t.Fatalf("expected old session cookie to be rejected after password rotation")
 	}
 }
 

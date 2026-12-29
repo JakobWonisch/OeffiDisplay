@@ -49,16 +49,22 @@ func isBcryptHash(s string) bool {
 	return len(s) >= 59 && (strings.HasPrefix(s, "$2a$") || strings.HasPrefix(s, "$2b$") || strings.HasPrefix(s, "$2y$"))
 }
 
-func initSessionSecret(envSecret string) []byte {
+func initSessionSecret(envSecret string, passHash []byte) []byte {
+	var base []byte
 	if envSecret != "" {
 		sum := sha256.Sum256([]byte(envSecret))
-		return sum[:]
+		base = sum[:]
+	} else {
+		base = make([]byte, 32)
+		if _, err := rand.Read(base); err != nil {
+			panic(fmt.Sprintf("crypto/rand failed: %v", err))
+		}
 	}
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		panic(fmt.Sprintf("crypto/rand failed: %v", err))
-	}
-	return b
+	// Mix the current password hash into the signing key so rotating
+	// ADMIN_PASSWORD_HASH immediately invalidates existing session cookies.
+	mac := hmac.New(sha256.New, base)
+	mac.Write(passHash)
+	return mac.Sum(nil)
 }
 
 func signSession(secret []byte, expiresAt time.Time) string {
