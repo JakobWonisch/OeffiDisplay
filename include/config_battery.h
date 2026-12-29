@@ -84,14 +84,3 @@ static constexpr uint32_t STOLEN_SCAN_TIMEOUT_MS = 15000;
 static constexpr uint32_t STOLEN_OPEN_WIFI_TIMEOUT_MS = 8000;
 static constexpr uint32_t STOLEN_DHCP_TIMEOUT_MS = 5000;
 static constexpr uint32_t STOLEN_BEACON_TIMEOUT_MS = 10000;
-
-// Beacon endpoint + shared secret. Override via build_flags, e.g.
-//   -DTHEFT_BEACON_URL=\"https://beacon.example.com/v1/beacon\"
-//   -DTHEFT_BEACON_TOKEN=\"...\"
-// (or put them in a platformio `extra_configs` ini kept out of git).
-#ifndef THEFT_BEACON_URL
-#define THEFT_BEACON_URL "https://beacon.example.com/v1/beacon"
-#endif
-#ifndef THEFT_BEACON_TOKEN
-#define THEFT_BEACON_TOKEN ""
-#endif

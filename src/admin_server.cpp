@@ -28,9 +28,11 @@ int parseHm(const String& hm, int fallback) {
 }  // namespace
 
 void AdminServer::begin(OtaTriggerCallback onOtaCheck,
-                        RotationChangeCallback onRotationChange) {
+                        RotationChangeCallback onRotationChange,
+                        ConfigChangeCallback onConfigChange) {
     onOtaCheck_ = std::move(onOtaCheck);
     onRotationChange_ = std::move(onRotationChange);
+    onConfigChange_ = std::move(onConfigChange);
 
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
     server_.on("/", HTTP_POST, [this]() { handleRoot(); });
@@ -72,10 +74,13 @@ void AdminServer::handleRoot() {
         return;
     }
 
+    bool syncedConfigChanged = false;
+
     if (server_.hasArg("stops")) {
         String stopsArg = server_.arg("stops");
         auto parsed = oeffi::parseStopsQuery(std::string(stopsArg.c_str()));
         persistence::saveStops(parsed);
+        syncedConfigChanged = true;
         Serial.printf("[http] Saved %u stops\n", static_cast<unsigned>(parsed.size()));
     }
 
@@ -92,6 +97,7 @@ void AdminServer::handleRoot() {
         auto displayMode =
             oeffi::displayModeFromString(std::string(server_.arg("displayMode").c_str()));
         persistence::saveDisplayMode(displayMode);
+        syncedConfigChanged = true;
         Serial.printf("[http] Saved display mode '%s'\n",
                       oeffi::displayModeToString(displayMode).c_str());
     }
@@ -101,6 +107,7 @@ void AdminServer::handleRoot() {
         uint8_t rotation = oeffi::parseDisplayRotation(
             std::string(server_.arg("displayRotation").c_str()), fallback);
         persistence::saveDisplayRotation(rotation);
+        syncedConfigChanged = true;
         Serial.printf("[http] Saved display rotation %u (%u deg)\n",
                       static_cast<unsigned>(rotation),
                       static_cast<unsigned>(rotation) * 90U);
@@ -125,6 +132,7 @@ void AdminServer::handleRoot() {
             }
         }
         persistence::saveQuietTime(q);
+        syncedConfigChanged = true;
         Serial.printf("[http] Saved quiet time %02d:%02d-%02d:%02d every %d min\n",
                       q.startMin / 60, q.startMin % 60, q.endMin / 60, q.endMin % 60,
                       q.intervalMin);
@@ -134,7 +142,25 @@ void AdminServer::handleRoot() {
         int v = server_.arg("fineRefreshInterval").toInt();
         if (v >= FINE_REFRESH_MIN_SEC && v <= FINE_REFRESH_MAX_SEC) {
             persistence::saveFineRefreshSec(v);
+            syncedConfigChanged = true;
             Serial.printf("[http] Saved fine refresh interval %d s\n", v);
+        }
+    }
+
+    if (syncedConfigChanged) {
+        persistence::setConfigDirty(true);
+        if (onConfigChange_) {
+            onConfigChange_();
+        }
+    }
+
+    if (server_.method() == HTTP_POST && server_.hasArg("remoteSyncSubmitted")) {
+        bool wantEnabled = server_.hasArg("remoteSyncEnabled") &&
+                           server_.arg("remoteSyncEnabled") == "1";
+        persistence::saveRemoteSyncEnabled(wantEnabled);
+        Serial.printf("[http] Saved remote sync (enabled=%d)\n", wantEnabled ? 1 : 0);
+        if (wantEnabled && onConfigChange_) {
+            onConfigChange_();
         }
     }
 
@@ -256,6 +282,8 @@ void AdminServer::handleOtaStatus() {
     doc["version"] = FIRMWARE_VERSION;
     doc["repo"] = OTA_GITHUB_OWNER "/" OTA_GITHUB_REPO;
     doc["variant"] = VARIANT_NAME;
+    doc["uuid"] = persistence::loadOrCreateDeviceUuid();
+    doc["remoteSyncEnabled"] = persistence::loadRemoteSyncEnabled();
     String out;
     serializeJson(doc, out);
     server_.send(200, "application/json; charset=utf-8", out);

@@ -9,6 +9,8 @@
 #include "ota_updater.h"
 #include "persistence.h"
 #include "realtime_client.h"
+#include "remote_config.h"
+#include "remote_config_client.h"
 #include "semver.h"
 
 namespace {
@@ -31,8 +33,12 @@ uint32_t lastRealtimeMs = 0;
 uint32_t lastStarAnimMs = 0;
 uint32_t wifiConnectedAtMs = 0;
 uint32_t lastOtaCheckMs = 0;
+uint32_t lastConfigSyncMs = 0;
+uint32_t configRetryAttempt = 0;
+uint32_t nextConfigRetryMs = 0;
 uint32_t activePollMs = REALTIME_INTERVAL_MS;  // quiet time stretches this
 bool initialOtaDone = false;
+bool initialConfigSyncDone = false;
 int lastDailyOtaDay = -1;
 bool otaHandoffRequested = false;
 bool pendingManualOta = false;
@@ -136,6 +142,11 @@ void setup() {
         } else if (mode == AppMode::AP_SETUP) {
             lastApDrawMs = 0;
         }
+    },
+    []() {
+        configRetryAttempt = 0;
+        nextConfigRetryMs = 0;
+        lastRealtimeMs = 0;
     });
 
     apStartMs = millis();
@@ -276,6 +287,37 @@ void loop() {
                         lastDailyOtaDay = dayKey;
                     }
                     ota_updater::checkAndApply(display);
+                }
+            }
+
+            // Remote config sync: push local edits immediately (with staggered
+            // retry until server matches), otherwise check hourly.
+            if (persistence::loadRemoteSyncEnabled()) {
+                if (persistence::isConfigDirty()) {
+                    if (nextConfigRetryMs == 0 ||
+                        static_cast<int32_t>(now - nextConfigRetryMs) >= 0) {
+                        auto res = remote_config_client::sync();
+                        if (res == remote_config_client::SyncResult::Synced) {
+                            configRetryAttempt = 0;
+                            nextConfigRetryMs = 0;
+                            lastConfigSyncMs = now;
+                            initialConfigSyncDone = true;
+                        } else if (res == remote_config_client::SyncResult::RetryNeeded) {
+                            uint32_t delaySec =
+                                oeffi::configSyncBackoffSec(configRetryAttempt++);
+                            nextConfigRetryMs = now + delaySec * 1000UL;
+                        }
+                    }
+                } else if (!initialConfigSyncDone ||
+                           now - lastConfigSyncMs >= CONFIG_SYNC_INTERVAL_MS) {
+                    lastConfigSyncMs = now;
+                    initialConfigSyncDone = true;
+                    bool applied = false;
+                    remote_config_client::sync(&applied);
+                    if (applied) {
+                        display.setRotation(persistence::loadDisplayRotation());
+                        lastRealtimeMs = 0;
+                    }
                 }
             }
 

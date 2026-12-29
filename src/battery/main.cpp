@@ -12,6 +12,7 @@
 #include "persistence.h"
 #include "power.h"
 #include "realtime_client.h"
+#include "remote_config_client.h"
 #include "semver.h"
 #include "theft.h"
 
@@ -43,7 +44,8 @@ bool runSetupPortal() {
         [&lastDrawMs](uint8_t rot) {
             display.setRotation(rot);
             lastDrawMs = 0;
-        });
+        },
+        []() { battery_power::resetConfigRetry(); });
     display.showWifiSetup(AP_UPTIME_AFTER_BOOT_MS / 1000, false);
 
     uint32_t start = millis();
@@ -101,7 +103,8 @@ void runLanSetupPortal() {
             display.setRotation(rot);
             lastDrawMs = 0;
             drewKeepOpen = false;
-        });
+        },
+        []() { battery_power::resetConfigRetry(); });
     display.showLanSetup(ipStr.c_str(), AP_UPTIME_AFTER_BOOT_MS / 1000, false);
 
     uint32_t start = millis();
@@ -142,6 +145,26 @@ void runDailyOtaCheck() {
         return;
     }
     ota_updater::checkAndApply(display);  // reboots on success
+}
+
+// Runs remote config sync and updates RTC retry/daily state. Returns true when
+// a new config from the server was applied locally.
+bool runRemoteConfigSync(int dayKey) {
+    if (!persistence::loadRemoteSyncEnabled()) {
+        return false;
+    }
+    bool applied = false;
+    auto res = remote_config_client::sync(&applied);
+    if (res == remote_config_client::SyncResult::Synced) {
+        battery_power::resetConfigRetry();
+        battery_power::noteConfigSync(dayKey);
+    } else if (res == remote_config_client::SyncResult::RetryNeeded) {
+        battery_power::noteConfigRetryFailed();
+    }
+    if (applied) {
+        display.setRotation(persistence::loadDisplayRotation());
+    }
+    return applied;
 }
 
 // Fetches departures into the RTC cache. Returns false when the fetch
@@ -362,12 +385,29 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
                                                  quiet.endMin);
             }
             fetchFailed = !fetchAndCache();
+            int dayKey = oeffi_clock::localDayKey();
+            int curMin = oeffi_clock::minutesOfDay();
+            bool ranOtaCheck = false;
             if (!oeffi::isDevVersion(FIRMWARE_VERSION)) {
-                int dayKey = oeffi_clock::localDayKey();
-                int curMin = oeffi_clock::minutesOfDay();
                 if (battery_power::isOtaCheckDue(dayKey, curMin)) {
                     battery_power::noteOtaCheck(dayKey);
-                    runDailyOtaCheck();
+                    runDailyOtaCheck();  // reboots if an update was installed
+                    ranOtaCheck = true;
+                }
+            }
+            // Remote config sync on battery:
+            // 1) Immediately after daily OTA check completes (and on the first
+            //    Wi-Fi wake after an OTA reboot / cold boot).
+            // 2) Whenever local edits are pending (respecting staggered retry).
+            bool configDue =
+                ranOtaCheck || !battery_power::hasSyncedConfigSinceBoot() ||
+                (oeffi::isDevVersion(FIRMWARE_VERSION) &&
+                 battery_power::isConfigSyncDue(dayKey, curMin));
+            bool dirtyRetryDue =
+                persistence::isConfigDirty() && battery_power::isConfigRetryDue();
+            if (configDue || dirtyRetryDue) {
+                if (runRemoteConfigSync(dayKey)) {
+                    fetchFailed = !fetchAndCache();
                 }
             }
         } else {

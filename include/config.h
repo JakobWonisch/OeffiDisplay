@@ -60,3 +60,15 @@ static constexpr int FINE_REFRESH_DEFAULT_SEC = 30;
 static constexpr int FINE_REFRESH_MIN_SEC = 5;
 static constexpr int FINE_REFRESH_MAX_SEC = 60;
 static constexpr int FINE_REFRESH_THRESHOLD_MIN = 2;
+
+// Backend API endpoint + shared secret (used by stolen-mode beacons on the
+// battery variant and by remote config sync on both variants). Override via
+// build_flags / env_flags.py:
+//   -DTHEFT_BEACON_URL=\"https://beacon.example.com/v1/beacon\"
+//   -DTHEFT_BEACON_TOKEN=\"...\"
+#ifndef THEFT_BEACON_URL
+#define THEFT_BEACON_URL "https://beacon.example.com/v1/beacon"
+#endif
+#ifndef THEFT_BEACON_TOKEN
+#define THEFT_BEACON_TOKEN ""
+#endif

@@ -10,11 +10,12 @@
 #include "config.h"
 #include "display_state.h"
 #include "networking.h"
+#include "remote_config.h"
 
 namespace battery_power {
 namespace {
 
-constexpr uint32_t RTC_MAGIC = 0x0EFF1009;
+constexpr uint32_t RTC_MAGIC = 0x0EFF100A;
 constexpr int64_t DAY_US = 86400LL * 1000000LL;
 RTC_DATA_ATTR RtcState rtc;
 
@@ -59,6 +60,9 @@ void begin() {
         rtc.fetchElapsedUs = INT64_MAX;  // fetch immediately on the first wake
         rtc.estClockUs = -1;           // no local-clock estimate until first NTP sync
         rtc.lastOtaDayKey = -1;
+        rtc.lastConfigSyncDayKey = -1;
+        rtc.configRetryElapsedUs = INT64_MAX;
+        rtc.configRetryAttempt = 0;
         rtc.lastRefreshSecOfDay = -1;
     } else {
         // Tick the cached countdowns and the local-clock estimate by the
@@ -81,6 +85,11 @@ void begin() {
             rtc.fetchElapsedUs += elapsedUs;
         } else {
             rtc.fetchElapsedUs = INT64_MAX;
+        }
+        if (rtc.configRetryElapsedUs < INT64_MAX - elapsedUs) {
+            rtc.configRetryElapsedUs += elapsedUs;
+        } else {
+            rtc.configRetryElapsedUs = INT64_MAX;
         }
         if (rtc.estClockUs >= 0) {
             rtc.estClockUs += elapsedUs;
@@ -272,6 +281,43 @@ void noteOtaCheck(int localDayKey) {
     if (localDayKey >= 0) {
         rtc.lastOtaDayKey = localDayKey;
     }
+}
+
+bool hasSyncedConfigSinceBoot() {
+    return rtc.lastConfigSyncDayKey >= 0;
+}
+
+bool isConfigSyncDue(int localDayKey, int minutesOfDay) {
+    return oeffi::isDailyOtaDue(localDayKey, minutesOfDay, OTA_DAILY_CHECK_MIN,
+                                rtc.lastConfigSyncDayKey);
+}
+
+void noteConfigSync(int localDayKey) {
+    if (localDayKey >= 0) {
+        rtc.lastConfigSyncDayKey = localDayKey;
+    } else if (rtc.lastConfigSyncDayKey < 0) {
+        rtc.lastConfigSyncDayKey = 0;
+    }
+}
+
+bool isConfigRetryDue() {
+    if (rtc.configRetryAttempt == 0) {
+        return true;
+    }
+    int64_t delayUs =
+        static_cast<int64_t>(oeffi::configSyncBackoffSec(rtc.configRetryAttempt - 1)) *
+        1000000LL;
+    return rtc.configRetryElapsedUs >= delayUs;
+}
+
+void noteConfigRetryFailed() {
+    rtc.configRetryAttempt++;
+    rtc.configRetryElapsedUs = 0;
+}
+
+void resetConfigRetry() {
+    rtc.configRetryAttempt = 0;
+    rtc.configRetryElapsedUs = INT64_MAX;
 }
 
 bool isFullRefreshDue() {

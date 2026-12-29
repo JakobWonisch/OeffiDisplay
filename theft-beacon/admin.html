@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Öffi Display – Remote Admin</title>
+
+    <style>
+        html, body, div, span, h1, h2, h3, p, a, ul, li, form, label, section {
+            margin: 0;
+            padding: 0;
+            border: 0;
+            font-size: 100%;
+            font: inherit;
+            font-family: Cantarell, Arial, sans-serif;
+            vertical-align: baseline;
+        }
+        body { line-height: 1.3; }
+        ul { list-style: none; }
+
+        :root {
+            --primary: #ca0303;
+            --dark: #1d1d1d;
+        }
+
+        html {
+            font-family: sans-serif;
+            background-color: #ffffff;
+            --color-a: #eee;
+            --color-b: #ddd;
+            background-image:
+                linear-gradient(30deg, var(--color-a) 12%, transparent 12.5%, transparent 87%, var(--color-a) 87.5%, var(--color-a)),
+                linear-gradient(150deg, var(--color-a) 12%, transparent 12.5%, transparent 87%, var(--color-a) 87.5%, var(--color-a)),
+                linear-gradient(30deg, var(--color-a) 12%, transparent 12.5%, transparent 87%, var(--color-a) 87.5%, var(--color-a)),
+                linear-gradient(150deg, var(--color-a) 12%, transparent 12.5%, transparent 87%, var(--color-a) 87.5%, var(--color-a)),
+                linear-gradient(60deg, var(--color-b) 25%, transparent 25.5%, transparent 75%, var(--color-b) 75%, var(--color-b)),
+                linear-gradient(60deg, var(--color-b) 25%, transparent 25.5%, transparent 75%, var(--color-b) 75%, var(--color-b));
+            background-size: 20px 35px;
+            background-position: 0 0, 0 0, 10px 18px, 10px 18px, 0 0, 10px 18px;
+        }
+
+        .container {
+            max-width: 768px;
+            width: calc(100% - 32px);
+            margin: 2rem auto;
+        }
+
+        .template { display: none !important; }
+
+        h1 { font-size: 1.75rem; font-weight: bold; margin-bottom: 1rem; }
+        h2 { font-size: 1.4rem; margin-bottom: 1rem; }
+
+        .section {
+            padding: 1.75rem 1.25rem;
+            background: white;
+            margin-bottom: 1.5rem;
+        }
+
+        button {
+            --color: var(--dark);
+            border-radius: 0;
+            border: 2px solid var(--color);
+            color: var(--color);
+            background: transparent;
+            display: inline-block;
+            padding: 0.5rem 1rem;
+            font-weight: bold;
+            box-sizing: border-box;
+            max-width: 100%;
+            cursor: pointer;
+        }
+
+        button:hover:not([disabled]) {
+            background: var(--color);
+            color: white;
+        }
+
+        button[disabled] { opacity: 0.4; cursor: default; }
+
+        .update { --color: var(--primary); margin-top: 1.25rem; }
+        .danger { --color: #8b0000; }
+
+        .device-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            margin-top: 0.75rem;
+        }
+
+        .device-item {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem 1rem;
+            padding: 0.75rem;
+            border: 2px solid #ccc;
+            cursor: pointer;
+            background: #fafafa;
+        }
+
+        .device-item:hover { border-color: var(--dark); }
+        .device-item.active { border-color: var(--primary); background: #fff5f5; }
+
+        .device-meta { min-width: 0; flex: 1 1 200px; }
+        .device-title { font-weight: bold; word-break: break-word; }
+        .device-sub { font-size: 0.85rem; color: #555; font-family: monospace; word-break: break-all; }
+
+        .badge {
+            display: inline-block;
+            font-size: 0.75rem;
+            font-weight: bold;
+            text-transform: uppercase;
+            padding: 0.15rem 0.4rem;
+            border: 1px solid var(--dark);
+            margin-right: 0.4rem;
+        }
+
+        .new-station,
+        .station .header {
+            display: flex;
+            flex-direction: row;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.75rem 1rem;
+            width: 100%;
+            justify-content: space-between;
+        }
+
+        .station .header .name {
+            flex: 1 1 0;
+            min-width: 0;
+            overflow-wrap: break-word;
+            font-weight: bold;
+        }
+
+        .station .header .remove,
+        #add-station { flex-shrink: 0; }
+
+        .station .directions { margin: 0.5rem 0 1rem 0; }
+
+        .station .directions .line label {
+            display: flex;
+            flex-direction: row;
+            gap: 0.75rem;
+            padding: 0.2rem 0.5rem 0.2rem 1rem;
+            align-items: center;
+            cursor: pointer;
+        }
+
+        .station .directions .line label:hover { background-color: #e6e6e6; }
+        .station .directions .line input[type=checkbox] { flex-shrink: 0; height: auto; width: auto; }
+
+        #station-picker { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
+
+        @media (max-width: 520px) {
+            .new-station { flex-direction: column; align-items: stretch; }
+            #station-picker { flex: none; width: 100%; }
+        }
+
+        select, input[type=text], input[type=time], input[type=number] {
+            height: 2.2rem;
+            box-sizing: border-box;
+            max-width: 100%;
+            display: block;
+            width: 100%;
+            margin-top: 0.25rem;
+            margin-bottom: 1rem;
+            padding: 0 0.4rem;
+        }
+
+        .status-msg {
+            margin-top: 0.75rem;
+            font-weight: bold;
+            min-height: 1.2rem;
+        }
+        .status-ok { color: #1b6e1b; }
+        .status-err { color: var(--primary); }
+
+        #editor.hidden { display: none; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="section">
+            <h1>Öffi Display – Geräte</h1>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;">
+                <p id="devices-summary">Lade Geräte...</p>
+                <button type="button" id="refresh-devices">Aktualisieren</button>
+            </div>
+            <div id="device-list" class="device-list"></div>
+        </div>
+
+        <div id="editor" class="hidden">
+            <div class="section">
+                <h2>Gerät</h2>
+                <p id="selected-meta" class="device-sub" style="margin-bottom:1rem;"></p>
+                <label for="deviceName">Gerätename (optional):</label>
+                <input id="deviceName" type="text" maxlength="64" placeholder="z.B. Vorzimmer Akku">
+                <div style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
+                    <button type="button" class="update" style="margin-top:0;" id="save-name">Name speichern</button>
+                    <button type="button" class="danger" id="delete-device">Gerät löschen</button>
+                </div>
+                <p id="name-status" class="status-msg"></p>
+            </div>
+
+            <div class="section">
+                <h2>Stationen</h2>
+                <ul id="stations"></ul>
+
+                <li class="template station" id="template-station">
+                    <div class="header">
+                        <span class="name"></span>
+                        <button type="button" class="remove">Entfernen</button>
+                    </div>
+                    <div class="directions"></div>
+                </li>
+
+                <div class="template line" id="template-line">
+                    <label>
+                        <input type="checkbox">
+                        <span class="direction"></span>
+                    </label>
+                </div>
+
+                <div class="new-station">
+                    <select id="station-picker">
+                        <option value="">Station wählen...</option>
+                    </select>
+                    <button type="button" id="add-station" disabled>Station hinzufügen</button>
+                </div>
+
+                <button type="button" class="update" id="save-stations">Update</button>
+                <p id="stations-status" class="status-msg"></p>
+            </div>
+
+            <div class="section">
+                <h2>Anzeige</h2>
+                <div data-variant="wall">
+                    <label for="displayMode">Modus:</label>
+                    <select id="displayMode">
+                        <option value="two_lines">Zwei Linien pro Seite</option>
+                        <option value="one_line">Eine Linie pro Seite</option>
+                        <option value="two_lines_all">Zwei Linien, alle Abfahrten pro Seite</option>
+                    </select>
+                </div>
+                <label for="displayRotation">Rotation:</label>
+                <select id="displayRotation">
+                    <option value="0">0&deg;</option>
+                    <option value="1">90&deg;</option>
+                    <option value="2">180&deg;</option>
+                    <option value="3">270&deg;</option>
+                </select>
+                <button type="button" class="update" id="save-display">Update</button>
+                <p id="display-status" class="status-msg"></p>
+            </div>
+
+            <div class="section">
+                <h2>Ruhezeit</h2>
+                <label for="quietStart">Von:</label>
+                <input id="quietStart" type="time" value="01:00">
+                <label for="quietEnd">Bis:</label>
+                <input id="quietEnd" type="time" value="05:00">
+                <label for="quietInterval">Intervall (Minuten):</label>
+                <input id="quietInterval" type="number" min="1" max="240" value="15">
+                <button type="button" class="update" id="save-quiet">Update</button>
+                <p id="quiet-status" class="status-msg"></p>
+            </div>
+
+            <div class="section" data-variant="battery">
+                <h2>Aktualisierungsintervall (Akku)</h2>
+                <label for="fineRefreshInterval">Feines Intervall bei Abfahrt &le; 2 Min (Sekunden, sonst 60s):</label>
+                <input id="fineRefreshInterval" type="number" min="5" max="60" value="30">
+                <button type="button" class="update" id="save-refresh">Update</button>
+                <p id="refresh-status" class="status-msg"></p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let stationList = [];
+        let devices = [];
+        let selectedDevice = null;
+
+        function minToHm(min) {
+            const clamped = Math.max(0, Math.min(1439, Number(min) || 0));
+            const h = String(Math.floor(clamped / 60)).padStart(2, "0");
+            const m = String(clamped % 60).padStart(2, "0");
+            return `${h}:${m}`;
+        }
+
+        function hmToMin(hm, fallback) {
+            const parts = String(hm || "").split(":");
+            if (parts.length !== 2) return fallback;
+            const h = parseInt(parts[0], 10);
+            const m = parseInt(parts[1], 10);
+            if (isNaN(h) || isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return fallback;
+            return h * 60 + m;
+        }
+
+        function setStatus(id, text, isError = false) {
+            const el = document.getElementById(id);
+            el.textContent = text;
+            el.className = "status-msg " + (isError ? "status-err" : "status-ok");
+        }
+
+        class Stations {
+            constructor() {
+                this.stationContainer = document.getElementById("stations");
+                this.stationTemplate = document.getElementById("template-station");
+                this.lineTemplate = document.getElementById("template-line");
+                this.stations = [];
+                this.directions = {};
+            }
+
+            clear() {
+                this.stations = [];
+                this.directions = {};
+            }
+
+            addStation(stationId) {
+                const station = stationList.find(x => String(x.id) === String(stationId));
+                if (!station) return;
+                if (this.stations.every(x => String(x.id) !== String(station.id))) {
+                    this.stations.push(station);
+                }
+            }
+
+            removeStation(station) {
+                this.stations = this.stations.filter(x => String(x.id) !== String(station.id));
+                delete this.directions[station.id];
+            }
+
+            addDirection(stopId, lineId, directionId, rbl = "") {
+                let ds = this.directions[stopId] || [];
+                const normRbl = rbl ? String(rbl) : "";
+                if (!ds.some(d => String(d.lineId) === String(lineId) && String(d.directionId) === String(directionId) && (d.rbl || "") === normRbl)) {
+                    ds.push({
+                        lineId: String(lineId),
+                        directionId: String(directionId),
+                        rbl: normRbl,
+                    });
+                }
+                this.directions[stopId] = ds;
+            }
+
+            removeDirection(stopId, lineId, directionId, rbl = "") {
+                const ds = this.directions[stopId];
+                if (!ds) return;
+                const normRbl = rbl ? String(rbl) : "";
+                this.directions[stopId] = ds.filter(
+                    d => !(String(d.lineId) === String(lineId) && String(d.directionId) === String(directionId) && (d.rbl || "") === normRbl)
+                );
+            }
+
+            loadFromConfig(stops) {
+                this.clear();
+                for (const s of (stops || [])) {
+                    const station = stationList.find(x => String(x.id) === String(s.stopId));
+                    if (!station) continue;
+                    this.addStation(s.stopId);
+                    for (const d of (s.directions || [])) {
+                        if (d.rbl) {
+                            const match = station.directions.find(
+                                sd => String(sd.lineId) === String(d.lineId) && String(sd.directionId) === String(d.directionId) && String(sd.rbl || "") === String(d.rbl)
+                            );
+                            if (match) {
+                                this.addDirection(s.stopId, d.lineId, d.directionId, match.rbl);
+                            }
+                        } else {
+                            const matches = station.directions.filter(
+                                sd => String(sd.lineId) === String(d.lineId) && String(sd.directionId) === String(d.directionId)
+                            );
+                            for (const m of matches) {
+                                this.addDirection(s.stopId, d.lineId, d.directionId, m.rbl);
+                            }
+                        }
+                    }
+                }
+                this.rerender();
+            }
+
+            toConfigStops() {
+                return this.stations.map(s => ({
+                    stopId: String(s.id),
+                    directions: (this.directions[s.id] || []).map(d => {
+                        const obj = { lineId: String(d.lineId), directionId: String(d.directionId) };
+                        if (d.rbl) obj.rbl = String(d.rbl);
+                        return obj;
+                    }),
+                }));
+            }
+
+            rerender() {
+                this.stationContainer.innerHTML = "";
+                for (const station of this.stations) {
+                    const temp = this.stationTemplate.cloneNode(true);
+                    temp.classList.remove("template");
+                    temp.id = "";
+                    temp.querySelector(".name").textContent = station.name;
+                    temp.querySelector(".remove").addEventListener("click", () => {
+                        this.removeStation(station);
+                        this.rerender();
+                    });
+                    const directionsElement = temp.querySelector(".directions");
+                    directionsElement.innerHTML = "";
+
+                    for (const direction of station.directions) {
+                        const tempLine = this.lineTemplate.cloneNode(true);
+                        tempLine.classList.remove("template");
+                        tempLine.id = "";
+                        const cb = tempLine.querySelector("input[type=checkbox]");
+                        const lbl = tempLine.querySelector(".direction");
+                        const rbl = direction.rbl ? String(direction.rbl) : "";
+                        cb.checked = (this.directions[station.id] || []).some(
+                            x => String(x.lineId) === String(direction.lineId) && String(x.directionId) === String(direction.directionId) && (x.rbl || "") === rbl
+                        );
+                        cb.addEventListener("change", (e) => {
+                            if (e.target.checked) {
+                                this.addDirection(station.id, direction.lineId, direction.directionId, rbl);
+                            } else {
+                                this.removeDirection(station.id, direction.lineId, direction.directionId, rbl);
+                            }
+                        });
+
+                        const sameLabel = station.directions.filter(
+                            other => other.lineName === direction.lineName && other.directionName === direction.directionName
+                        );
+                        let label = `${direction.lineName} - ${direction.directionName}`;
+                        if (sameLabel.length > 1) {
+                            const distinctRbls = new Set(sameLabel.map(x => String(x.rbl || "")));
+                            if (distinctRbls.size > 1 && rbl) {
+                                label += ` (RBL ${rbl})`;
+                            } else {
+                                label += ` (Richtung ${direction.directionId})`;
+                            }
+                        }
+                        lbl.textContent = label;
+                        directionsElement.appendChild(tempLine);
+                    }
+                    this.stationContainer.appendChild(temp);
+                }
+            }
+        }
+
+        const stationsUI = new Stations();
+
+        function renderDeviceList() {
+            const listEl = document.getElementById("device-list");
+            const summaryEl = document.getElementById("devices-summary");
+            listEl.innerHTML = "";
+            if (!devices.length) {
+                summaryEl.textContent = "Noch keine Geräte registriert.";
+                return;
+            }
+            summaryEl.textContent = `${devices.length} Gerät(e) registriert`;
+
+            for (const dev of devices) {
+                const item = document.createElement("div");
+                item.className = "device-item" + (selectedDevice && selectedDevice.uuid === dev.uuid ? " active" : "");
+
+                const meta = document.createElement("div");
+                meta.className = "device-meta";
+
+                const title = document.createElement("div");
+                title.className = "device-title";
+                if (dev.variant) {
+                    const badge = document.createElement("span");
+                    badge.className = "badge";
+                    badge.textContent = dev.variant;
+                    title.appendChild(badge);
+                }
+                const nameText = document.createTextNode(dev.name ? dev.name : dev.uuid);
+                title.appendChild(nameText);
+
+                const sub = document.createElement("div");
+                sub.className = "device-sub";
+                const seen = dev.lastSeen ? new Date(dev.lastSeen).toLocaleString("de-AT") : "–";
+                sub.textContent = `${dev.uuid} · v${dev.firmwareVersion || "?"} · Zuletzt gesehen: ${seen}`;
+
+                meta.appendChild(title);
+                meta.appendChild(sub);
+                item.appendChild(meta);
+
+                item.addEventListener("click", () => selectDevice(dev));
+                listEl.appendChild(item);
+            }
+        }
+
+        function selectDevice(dev) {
+            selectedDevice = dev;
+            renderDeviceList();
+
+            const editor = document.getElementById("editor");
+            editor.classList.remove("hidden");
+
+            const seen = dev.lastSeen ? new Date(dev.lastSeen).toLocaleString("de-AT") : "–";
+            document.getElementById("selected-meta").textContent =
+                `UUID: ${dev.uuid} | Variante: ${dev.variant || "unbekannt"} | Firmware: v${dev.firmwareVersion || "?"} | Zuletzt gesehen: ${seen}`;
+            document.getElementById("deviceName").value = dev.name || "";
+
+            // Match device admin UI: show only controls supported by this variant
+            // (if variant is unknown, show all controls).
+            document.querySelectorAll("[data-variant]").forEach(el => {
+                el.style.display = (!dev.variant || el.dataset.variant === dev.variant) ? "" : "none";
+            });
+
+            const cfg = dev.config || {};
+            stationsUI.loadFromConfig(cfg.stops || []);
+            document.getElementById("displayMode").value = cfg.displayMode || "two_lines";
+            document.getElementById("displayRotation").value = String(cfg.displayRotation ?? 0);
+
+            const qt = cfg.quietTime || { startMin: 60, endMin: 300, intervalMin: 15 };
+            document.getElementById("quietStart").value = minToHm(qt.startMin);
+            document.getElementById("quietEnd").value = minToHm(qt.endMin);
+            document.getElementById("quietInterval").value = qt.intervalMin ?? 15;
+            document.getElementById("fineRefreshInterval").value = cfg.fineRefreshSec ?? 30;
+
+            ["name-status", "stations-status", "display-status", "quiet-status", "refresh-status"].forEach(id => {
+                document.getElementById(id).textContent = "";
+            });
+        }
+
+        async function loadDevices(keepSelectedUuid = null) {
+            const resp = await fetch("/admin/api/devices");
+            if (!resp.ok) {
+                document.getElementById("devices-summary").textContent = "Fehler beim Laden der Geräte";
+                return;
+            }
+            devices = await resp.json();
+            const targetUuid = keepSelectedUuid || (selectedDevice ? selectedDevice.uuid : null);
+            if (targetUuid) {
+                const found = devices.find(d => d.uuid === targetUuid);
+                if (found) {
+                    selectDevice(found);
+                    return;
+                }
+                selectedDevice = null;
+                document.getElementById("editor").classList.add("hidden");
+            }
+            renderDeviceList();
+        }
+
+        async function saveCurrentDevice(payload, statusId) {
+            if (!selectedDevice) return;
+            setStatus(statusId, "Speichere...");
+            try {
+                const resp = await fetch(`/admin/api/devices/${encodeURIComponent(selectedDevice.uuid)}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                });
+                if (!resp.ok) {
+                    setStatus(statusId, `Fehler (${resp.status})`, true);
+                    return;
+                }
+                const updated = await resp.json();
+                devices = devices.map(d => d.uuid === updated.uuid ? updated : d);
+                selectedDevice = updated;
+                renderDeviceList();
+                setStatus(statusId, "Gespeichert (Gerät übernimmt beim nächsten Sync)");
+            } catch (e) {
+                setStatus(statusId, "Netzwerkfehler", true);
+            }
+        }
+
+        function currentConfigSnapshot() {
+            const qt = (selectedDevice && selectedDevice.config && selectedDevice.config.quietTime) || {
+                startMin: 60, endMin: 300, intervalMin: 15
+            };
+            return {
+                stops: stationsUI.toConfigStops(),
+                displayMode: document.getElementById("displayMode").value,
+                displayRotation: parseInt(document.getElementById("displayRotation").value, 10) || 0,
+                quietTime: {
+                    startMin: hmToMin(document.getElementById("quietStart").value, qt.startMin),
+                    endMin: hmToMin(document.getElementById("quietEnd").value, qt.endMin),
+                    intervalMin: parseInt(document.getElementById("quietInterval").value, 10) || 15,
+                },
+                fineRefreshSec: parseInt(document.getElementById("fineRefreshInterval").value, 10) || 30,
+            };
+        }
+
+        window.addEventListener("load", async () => {
+            const picker = document.getElementById("station-picker");
+            const addBtn = document.getElementById("add-station");
+
+            const updateAddBtn = () => { addBtn.disabled = !picker.value; };
+            picker.addEventListener("change", updateAddBtn);
+            addBtn.addEventListener("click", () => {
+                if (!picker.value) return;
+                stationsUI.addStation(picker.value);
+                picker.value = "";
+                updateAddBtn();
+                stationsUI.rerender();
+            });
+
+            const stopsResp = await fetch("/admin/api/stops");
+            if (stopsResp.ok) {
+                stationList = await stopsResp.json();
+                stationList.sort((a, b) => a.name.localeCompare(b.name));
+                for (const s of stationList) {
+                    const opt = document.createElement("option");
+                    opt.textContent = s.name;
+                    opt.value = s.id;
+                    picker.appendChild(opt);
+                }
+            }
+
+            document.getElementById("refresh-devices").addEventListener("click", () => loadDevices());
+            document.getElementById("save-name").addEventListener("click", () => {
+                saveCurrentDevice({ name: document.getElementById("deviceName").value }, "name-status");
+            });
+            document.getElementById("save-stations").addEventListener("click", () => {
+                saveCurrentDevice({ config: currentConfigSnapshot() }, "stations-status");
+            });
+            document.getElementById("save-display").addEventListener("click", () => {
+                saveCurrentDevice({ config: currentConfigSnapshot() }, "display-status");
+            });
+            document.getElementById("save-quiet").addEventListener("click", () => {
+                saveCurrentDevice({ config: currentConfigSnapshot() }, "quiet-status");
+            });
+            document.getElementById("save-refresh").addEventListener("click", () => {
+                saveCurrentDevice({ config: currentConfigSnapshot() }, "refresh-status");
+            });
+            document.getElementById("delete-device").addEventListener("click", async () => {
+                if (!selectedDevice) return;
+                if (!confirm(`Gerät ${selectedDevice.name || selectedDevice.uuid} wirklich löschen?`)) return;
+                const resp = await fetch(`/admin/api/devices/${encodeURIComponent(selectedDevice.uuid)}`, { method: "DELETE" });
+                if (resp.ok) {
+                    selectedDevice = null;
+                    document.getElementById("editor").classList.add("hidden");
+                    await loadDevices();
+                } else {
+                    setStatus("name-status", `Löschen fehlgeschlagen (${resp.status})`, true);
+                }
+            });
+
+            await loadDevices();
+        });
+    </script>
+</body>
+</html>

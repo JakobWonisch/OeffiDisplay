@@ -9,6 +9,7 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       BEACON_TOKEN: ${BEACON_TOKEN:?Set BEACON_TOKEN in .env or the environment}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       # DATA_DIR: /data
     volumes:
       - ./data:/data

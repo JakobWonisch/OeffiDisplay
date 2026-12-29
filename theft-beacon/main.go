@@ -3,12 +3,15 @@
 //
 // Env:
 //   LISTEN_ADDR    listen address            (default ":8080")
-//   DATA_DIR       where JSONL files go      (default "/data")
-//   BEACON_TOKEN   shared bearer token; if set, requests without
+//   DATA_DIR       where data files go       (default "/data")
+//   BEACON_TOKEN   shared bearer token; if set, device requests without
 //                  "Authorization: Bearer <token>" are rejected
+//   ADMIN_PASSWORD HTTP Basic Auth password for /admin and /admin/api/*
+//                  (admin routes fail closed when unset)
 package main
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -54,7 +57,9 @@ func authorized(r *http.Request) bool {
 	if beaconToken == "" {
 		return true
 	}
-	return r.Header.Get("Authorization") == "Bearer "+beaconToken
+	want := "Bearer " + beaconToken
+	got := r.Header.Get("Authorization")
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
 func handleBeacon(w http.ResponseWriter, r *http.Request) {
@@ -156,24 +161,36 @@ func handleDevices(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(devices)
 }
 
+func newMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/beacon", handleBeacon)
+	mux.HandleFunc("/v1/beacons", handleBeacons)
+	mux.HandleFunc("/v1/devices", handleDevices)
+	mux.HandleFunc("/v1/config", handleDeviceConfig)
+	mux.HandleFunc("/admin", handleAdminPage)
+	mux.HandleFunc("/admin/", handleAdminPage)
+	mux.HandleFunc("/admin/api/stops", handleAdminStops)
+	mux.HandleFunc("/admin/api/devices", handleAdminDevices)
+	mux.HandleFunc("/admin/api/devices/", handleAdminDeviceByID)
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	return mux
+}
+
 func main() {
 	if beaconToken == "" {
-		log.Print("WARNING: BEACON_TOKEN unset — accepting unauthenticated beacons")
+		log.Print("WARNING: BEACON_TOKEN unset — accepting unauthenticated device requests")
+	}
+	if adminPassword == "" {
+		log.Print("WARNING: ADMIN_PASSWORD unset — /admin UI and admin API are disabled")
 	}
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		log.Fatalf("data dir: %v", err)
 	}
 	fmt.Printf("theft-beacon storing to %s\n", dataDir)
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/beacon", handleBeacon)
-	mux.HandleFunc("/v1/beacons", handleBeacons)
-	mux.HandleFunc("/v1/devices", handleDevices)
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-
 	addr := envOr("LISTEN_ADDR", ":8080")
 	log.Printf("listening on %s", addr)
-	log.Fatal(http.ListenAndServe(addr, mux))
+	log.Fatal(http.ListenAndServe(addr, newMux()))
 }

@@ -34,6 +34,9 @@ struct RtcState {
     uint8_t estDay;
     int64_t fullRefreshElapsedUs;  // us accumulated since the last full refresh
     int32_t lastOtaDayKey;         // localDayKey of last daily OTA check, -1 = none
+    int32_t lastConfigSyncDayKey;  // localDayKey of last daily config sync, -1 = none
+    int64_t configRetryElapsedUs;  // us accumulated since last dirty-config push failure
+    uint32_t configRetryAttempt;   // consecutive dirty-config push failures
     int64_t fetchElapsedUs;        // us accumulated since the last fetch attempt
     int16_t lastRefreshYear;       // local calendar date of last fetch (0 = unset)
     uint8_t lastRefreshMonth;
@@ -98,6 +101,17 @@ void setPagingState(uint32_t page, int32_t departureIndex);
 // Call noteOtaCheck(localDayKey) when the daily check runs.
 bool isOtaCheckDue(int localDayKey, int minutesOfDay);
 void noteOtaCheck(int localDayKey);
+
+// Remote config sync tracking across deep sleep:
+// - hasSyncedConfigSinceBoot(): false on cold boot / post-OTA reboot until first sync.
+// - isConfigSyncDue(localDayKey, minutesOfDay): daily check fallback for dev builds.
+// - isConfigRetryDue(): staggered backoff gate for resending dirty local configs.
+bool hasSyncedConfigSinceBoot();
+bool isConfigSyncDue(int localDayKey, int minutesOfDay);
+void noteConfigSync(int localDayKey);
+bool isConfigRetryDue();
+void noteConfigRetryFailed();
+void resetConfigRetry();
 
 // True once EINK_FULL_REFRESH_INTERVAL_US of slept time has accumulated
 // since the last full e-ink refresh (clears partial-refresh ghosting). Call

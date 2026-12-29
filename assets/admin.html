@@ -271,6 +271,57 @@
         }
         } 
 
+        .switch-row {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            margin-bottom: 1rem;
+            cursor: pointer;
+        }
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 44px;
+            height: 24px;
+            flex-shrink: 0;
+        }
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+            margin: 0;
+        }
+        .switch .slider {
+            position: absolute;
+            inset: 0;
+            background: #ccc;
+            transition: background 0.15s;
+            border: 2px solid var(--dark);
+        }
+        .switch .slider::before {
+            content: "";
+            position: absolute;
+            height: 16px;
+            width: 16px;
+            left: 2px;
+            top: 2px;
+            background: white;
+            transition: transform 0.15s;
+        }
+        .switch input:checked + .slider {
+            background: var(--primary);
+        }
+        .switch input:checked + .slider::before {
+            transform: translateX(20px);
+        }
+        .device-uuid {
+            font-family: monospace;
+            font-size: 0.9rem;
+            word-break: break-all;
+            margin-bottom: 1rem;
+            color: #444;
+        }
+
 
     </style>
 
@@ -319,6 +370,14 @@
                 document.querySelectorAll("[data-variant]").forEach(el => {
                     el.style.display = el.dataset.variant === status.variant ? "" : "none";
                 });
+                const uuidEl = document.getElementById("device-uuid");
+                if (uuidEl && status.uuid) {
+                    uuidEl.textContent = "Geräte-ID: " + status.uuid;
+                }
+                const remSyncEl = document.getElementById("remoteSyncEnabled");
+                if (remSyncEl && status.remoteSyncEnabled !== undefined) {
+                    remSyncEl.checked = Boolean(status.remoteSyncEnabled);
+                }
             } catch (_) {}
 
             try {
@@ -699,6 +758,22 @@
         <div class="section">
             <h2>Anzeige starten</h2>
             <a href="/start" class="update">Starten</a>
+        </div>
+
+        <div class="section">
+            <h2>Fernverwaltung</h2>
+            <p id="device-uuid" class="device-uuid">Geräte-ID: ...</p>
+            <form method="POST" action="/">
+                <input type="hidden" name="remoteSyncSubmitted" value="1">
+                <label class="switch-row">
+                    <span class="switch">
+                        <input id="remoteSyncEnabled" type="checkbox" name="remoteSyncEnabled" value="1" checked>
+                        <span class="slider"></span>
+                    </span>
+                    <span>Remote-Konfiguration synchronisieren</span>
+                </label>
+                <button type="submit" class="update">Update</button>
+            </form>
         </div>
 
         <div class="section">

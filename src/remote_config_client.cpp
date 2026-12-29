@@ -1,0 +1,187 @@
+#include "remote_config_client.h"
+
+#include <Arduino.h>
+#include <HTTPClient.h>
+#include <WiFiClient.h>
+#include <WiFiClientSecure.h>
+#include <cstring>
+#include <string>
+
+#include "config.h"
+#include "persistence.h"
+#include "remote_config.h"
+
+namespace remote_config_client {
+
+namespace {
+
+bool beginRequest(HTTPClient& http,
+                  WiFiClient& plainClient,
+                  WiFiClientSecure& tlsClient,
+                  const std::string& url,
+                  const std::string& secret) {
+    http.useHTTP10(true);
+    http.setTimeout(HTTP_TIMEOUT_MS);
+    http.setReuse(false);
+
+    bool ok = false;
+    if (url.rfind("https://", 0) == 0) {
+        tlsClient.setInsecure();
+        ok = http.begin(tlsClient, url.c_str());
+    } else {
+        ok = http.begin(plainClient, url.c_str());
+    }
+    if (!ok) {
+        return false;
+    }
+
+    http.addHeader("User-Agent", "OeffiDisplay-config/" FIRMWARE_VERSION);
+    http.addHeader("X-Device-Secret", secret.c_str());
+    http.addHeader("X-Device-Variant", VARIANT_NAME);
+    http.addHeader("X-Firmware-Version", FIRMWARE_VERSION);
+    if (std::strlen(THEFT_BEACON_TOKEN) > 0) {
+        http.addHeader("Authorization", "Bearer " THEFT_BEACON_TOKEN);
+    }
+    return true;
+}
+
+oeffi::ServerConfigFetchStatus getServerConfig(const std::string& url,
+                                               const std::string& secret,
+                                               const oeffi::RemoteConfig& defaults,
+                                               oeffi::RemoteConfig& outCfg) {
+    WiFiClient plainClient;
+    WiFiClientSecure tlsClient;
+    HTTPClient http;
+    if (!beginRequest(http, plainClient, tlsClient, url, secret)) {
+        Serial.println("[config] GET http.begin failed");
+        return oeffi::ServerConfigFetchStatus::Error;
+    }
+
+    int code = http.GET();
+    Serial.printf("[config] GET -> %d\n", code);
+    if (code == HTTP_CODE_NOT_FOUND) {
+        http.end();
+        return oeffi::ServerConfigFetchStatus::NotFound;
+    }
+    if (code != HTTP_CODE_OK) {
+        http.end();
+        return oeffi::ServerConfigFetchStatus::Error;
+    }
+
+    String body = http.getString();
+    http.end();
+
+    if (!oeffi::remoteConfigFromJson(std::string(body.c_str()), outCfg, defaults)) {
+        Serial.println("[config] Failed to parse server config JSON");
+        return oeffi::ServerConfigFetchStatus::Error;
+    }
+    return oeffi::ServerConfigFetchStatus::Ok;
+}
+
+bool putLocalConfig(const std::string& url,
+                    const std::string& secret,
+                    const oeffi::RemoteConfig& localCfg,
+                    oeffi::RemoteConfig* outEchoedCfg = nullptr) {
+    WiFiClient plainClient;
+    WiFiClientSecure tlsClient;
+    HTTPClient http;
+    if (!beginRequest(http, plainClient, tlsClient, url, secret)) {
+        Serial.println("[config] PUT http.begin failed");
+        return false;
+    }
+    http.addHeader("Content-Type", "application/json");
+
+    std::string payload = oeffi::remoteConfigToJson(localCfg);
+    int code = http.PUT(reinterpret_cast<uint8_t*>(const_cast<char*>(payload.data())),
+                        payload.size());
+    Serial.printf("[config] PUT -> %d\n", code);
+    if (code != HTTP_CODE_OK) {
+        http.end();
+        return false;
+    }
+
+    if (outEchoedCfg != nullptr) {
+        String body = http.getString();
+        http.end();
+        if (!oeffi::remoteConfigFromJson(std::string(body.c_str()), *outEchoedCfg,
+                                         localCfg)) {
+            Serial.println("[config] Failed to parse PUT echo JSON");
+            return false;
+        }
+        return true;
+    }
+
+    http.end();
+    return true;
+}
+
+}  // namespace
+
+SyncResult sync(bool* outConfigApplied) {
+    if (outConfigApplied != nullptr) {
+        *outConfigApplied = false;
+    }
+    if (!persistence::loadRemoteSyncEnabled()) {
+        return SyncResult::Disabled;
+    }
+
+    std::string uuid = persistence::loadOrCreateDeviceUuid();
+    std::string secret = persistence::loadOrCreateDeviceSecret();
+    std::string url = oeffi::deriveConfigApiUrl(THEFT_BEACON_URL, uuid);
+    if (url.empty()) {
+        Serial.println("[config] No valid config API URL");
+        return SyncResult::Error;
+    }
+
+    oeffi::RemoteConfig localCfg = persistence::loadRemoteConfig();
+    bool dirty = persistence::isConfigDirty();
+
+    oeffi::RemoteConfig serverCfg;
+    auto fetchStatus = getServerConfig(url, secret, localCfg, serverCfg);
+    const oeffi::RemoteConfig* serverPtr =
+        fetchStatus == oeffi::ServerConfigFetchStatus::Ok ? &serverCfg : nullptr;
+
+    auto decision = oeffi::decideConfigSync(dirty, localCfg, fetchStatus, serverPtr);
+    switch (decision) {
+        case oeffi::ConfigSyncDecision::ClearDirty:
+            persistence::setConfigDirty(false);
+            Serial.println("[config] Server matches local; dirty flag cleared");
+            return SyncResult::Synced;
+
+        case oeffi::ConfigSyncDecision::RetryUploadWithBackoff: {
+            // Local edit wins: ignore server config and push local config.
+            // Clear dirty only once the server confirms the exact local config.
+            oeffi::RemoteConfig echoed;
+            if (putLocalConfig(url, secret, localCfg, &echoed) && echoed == localCfg) {
+                persistence::setConfigDirty(false);
+                Serial.println("[config] Local config pushed and confirmed by server");
+                return SyncResult::Synced;
+            }
+            Serial.println("[config] Local config not yet matched on server; will retry");
+            return SyncResult::RetryNeeded;
+        }
+
+        case oeffi::ConfigSyncDecision::UploadLocalConfig:
+            if (putLocalConfig(url, secret, localCfg)) {
+                Serial.println("[config] Registered device and uploaded initial config");
+                return SyncResult::Synced;
+            }
+            return SyncResult::Error;
+
+        case oeffi::ConfigSyncDecision::ApplyServerConfig:
+            persistence::saveRemoteConfig(serverCfg);
+            if (outConfigApplied != nullptr) {
+                *outConfigApplied = true;
+            }
+            Serial.println("[config] Applied updated config from server");
+            return SyncResult::Synced;
+
+        case oeffi::ConfigSyncDecision::NoOp:
+            return fetchStatus == oeffi::ServerConfigFetchStatus::Ok
+                       ? SyncResult::Synced
+                       : SyncResult::Error;
+    }
+    return SyncResult::Error;
+}
+
+}  // namespace remote_config_client

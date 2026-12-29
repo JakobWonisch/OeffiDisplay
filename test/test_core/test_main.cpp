@@ -2,6 +2,7 @@
 
 #include "display_state.h"
 #include "oeffi_types.h"
+#include "remote_config.h"
 #include "semver.h"
 #include "wiener_linien_parser.h"
 
@@ -605,6 +606,105 @@ void test_github_release_filter() {
         info.downloadUrl.c_str());
 }
 
+void test_remote_config_json_roundtrip() {
+    RemoteConfig cfg;
+    cfg.stops = parseStopsQuery("433+276-1_4111-472-2");
+    cfg.displayMode = DisplayMode::TwoLinesAllDepartures;
+    cfg.displayRotation = 2;
+    cfg.quietTime = {1380, 360, 20};
+    cfg.fineRefreshSec = 15;
+
+    std::string json = remoteConfigToJson(cfg);
+    RemoteConfig defaults;
+    RemoteConfig parsed;
+    TEST_ASSERT_TRUE(remoteConfigFromJson(json, parsed, defaults));
+    TEST_ASSERT_TRUE(parsed == cfg);
+
+    // Partial/out-of-range JSON falls back to defaults and clamps safely
+    RemoteConfig clamped;
+    TEST_ASSERT_TRUE(remoteConfigFromJson(
+        R"({"displayRotation":99,"quietTime":{"startMin":-5,"endMin":2000,"intervalMin":999},"fineRefreshSec":2})",
+        clamped, defaults));
+    TEST_ASSERT_EQUAL(defaults.displayRotation, clamped.displayRotation);
+    TEST_ASSERT_EQUAL(0, clamped.quietTime.startMin);
+    TEST_ASSERT_EQUAL(1439, clamped.quietTime.endMin);
+    TEST_ASSERT_EQUAL(240, clamped.quietTime.intervalMin);
+    TEST_ASSERT_EQUAL(5, clamped.fineRefreshSec);
+
+    TEST_ASSERT_FALSE(remoteConfigFromJson("not-json", clamped, defaults));
+    TEST_ASSERT_FALSE(remoteConfigFromJson("[]", clamped, defaults));
+}
+
+void test_uuid_and_url_derivation() {
+    uint8_t raw[16] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0xFF, 0x77,
+                       0xFF, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff};
+    std::string uuid = formatUuidV4(raw);
+    TEST_ASSERT_EQUAL(36, uuid.size());
+    TEST_ASSERT_TRUE(isValidUuid(uuid));
+    // Version nibble must be 4, variant nibble must be 8..b
+    TEST_ASSERT_EQUAL_CHAR('4', uuid[14]);
+    TEST_ASSERT_TRUE(uuid[19] == '8' || uuid[19] == '9' || uuid[19] == 'a' || uuid[19] == 'b');
+    TEST_ASSERT_FALSE(isValidUuid("not-a-uuid"));
+    TEST_ASSERT_FALSE(isValidUuid("00112233-4455-4F77-8999-AABBCCDDEEFF"));
+
+    uint8_t secret[4] = {0x0a, 0xbc, 0x00, 0xff};
+    TEST_ASSERT_EQUAL_STRING("0abc00ff", formatHexBytes(secret, 4).c_str());
+
+    TEST_ASSERT_EQUAL_STRING(
+        ("https://beacon.example.com/v1/config?device=" + uuid).c_str(),
+        deriveConfigApiUrl("https://beacon.example.com/v1/beacon", uuid).c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        ("https://example.com/oeffi/v1/config?device=" + uuid).c_str(),
+        deriveConfigApiUrl("https://example.com/oeffi/v1/beacon", uuid).c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        ("https://beacon.example.com/v1/config?device=" + uuid).c_str(),
+        deriveConfigApiUrl("https://beacon.example.com/", uuid).c_str());
+    TEST_ASSERT_EQUAL_STRING("", deriveConfigApiUrl("", uuid).c_str());
+    TEST_ASSERT_EQUAL_STRING("", deriveConfigApiUrl("https://beacon.example.com/v1/beacon", "bad").c_str());
+}
+
+void test_remote_config_sync_decisions_and_backoff() {
+    RemoteConfig local;
+    local.displayRotation = 1;
+    RemoteConfig serverSame = local;
+    RemoteConfig serverDiff = local;
+    serverDiff.displayRotation = 3;
+
+    // Clean local: 404 triggers registration upload
+    TEST_ASSERT_EQUAL(
+        static_cast<int>(ConfigSyncDecision::UploadLocalConfig),
+        static_cast<int>(decideConfigSync(false, local, ServerConfigFetchStatus::NotFound, nullptr)));
+    // Clean local: server differs -> apply server
+    TEST_ASSERT_EQUAL(
+        static_cast<int>(ConfigSyncDecision::ApplyServerConfig),
+        static_cast<int>(decideConfigSync(false, local, ServerConfigFetchStatus::Ok, &serverDiff)));
+    // Clean local: server matches -> no-op
+    TEST_ASSERT_EQUAL(
+        static_cast<int>(ConfigSyncDecision::NoOp),
+        static_cast<int>(decideConfigSync(false, local, ServerConfigFetchStatus::Ok, &serverSame)));
+
+    // Dirty local (local edit wins): server differs -> ignore server, retry upload with backoff
+    TEST_ASSERT_EQUAL(
+        static_cast<int>(ConfigSyncDecision::RetryUploadWithBackoff),
+        static_cast<int>(decideConfigSync(true, local, ServerConfigFetchStatus::Ok, &serverDiff)));
+    // Dirty local: server 404 or error -> retry upload with backoff
+    TEST_ASSERT_EQUAL(
+        static_cast<int>(ConfigSyncDecision::RetryUploadWithBackoff),
+        static_cast<int>(decideConfigSync(true, local, ServerConfigFetchStatus::NotFound, nullptr)));
+    TEST_ASSERT_EQUAL(
+        static_cast<int>(ConfigSyncDecision::RetryUploadWithBackoff),
+        static_cast<int>(decideConfigSync(true, local, ServerConfigFetchStatus::Error, nullptr)));
+    // Dirty local: server matches local -> clear dirty, resume listening
+    TEST_ASSERT_EQUAL(
+        static_cast<int>(ConfigSyncDecision::ClearDirty),
+        static_cast<int>(decideConfigSync(true, local, ServerConfigFetchStatus::Ok, &serverSame)));
+
+    // Staggered backoff increases and caps
+    TEST_ASSERT_TRUE(configSyncBackoffSec(0) < configSyncBackoffSec(1));
+    TEST_ASSERT_TRUE(configSyncBackoffSec(1) < configSyncBackoffSec(2));
+    TEST_ASSERT_EQUAL(configSyncBackoffSec(10), configSyncBackoffSec(50));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parse_stops_query);
@@ -629,5 +729,8 @@ int main() {
     RUN_TEST(test_semver_comparison);
     RUN_TEST(test_dev_version);
     RUN_TEST(test_github_release_filter);
+    RUN_TEST(test_remote_config_json_roundtrip);
+    RUN_TEST(test_uuid_and_url_derivation);
+    RUN_TEST(test_remote_config_sync_decisions_and_backoff);
     return UNITY_END();
 }
