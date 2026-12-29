@@ -43,14 +43,15 @@ std::vector<oeffi::StopConfig> loadStops() {
     return oeffi::stopsFromJson(loadStopsJson());
 }
 
-void saveStops(const std::vector<oeffi::StopConfig>& stops) {
+bool saveStops(const std::vector<oeffi::StopConfig>& stops) {
     std::string json = oeffi::stopsToJson(stops);
     Preferences prefs;
     if (!prefs.begin(NVS_NAMESPACE, false)) {
-        return;
+        return false;
     }
-    prefs.putString(KEY_STOPS, json.c_str());
+    size_t written = prefs.putString(KEY_STOPS, json.c_str());
     prefs.end();
+    return written == json.size();
 }
 
 bool loadWifiCredentials(String& outSsid, String& outPassword) {
@@ -282,12 +283,15 @@ oeffi::RemoteConfig loadRemoteConfig() {
     return cfg;
 }
 
-void saveRemoteConfig(const oeffi::RemoteConfig& cfg) {
-    saveStops(cfg.stops);
+bool saveRemoteConfig(const oeffi::RemoteConfig& cfg) {
+    if (!saveStops(cfg.stops)) {
+        return false;
+    }
     saveDisplayMode(cfg.displayMode);
     saveDisplayRotation(cfg.displayRotation);
     saveQuietTime(cfg.quietTime);
     saveFineRefreshSec(cfg.fineRefreshSec);
+    return true;
 }
 
 }  // namespace persistence

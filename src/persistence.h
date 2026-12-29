@@ -11,7 +11,7 @@ namespace persistence {
 
 std::vector<oeffi::StopConfig> loadStops();
 std::string loadStopsJson();
-void saveStops(const std::vector<oeffi::StopConfig>& stops);
+bool saveStops(const std::vector<oeffi::StopConfig>& stops);
 
 bool loadWifiCredentials(String& outSsid, String& outPassword);
 void saveWifiCredentials(const String& ssid, const String& password);
@@ -45,6 +45,6 @@ void saveRemoteSyncEnabled(bool enabled);
 
 // Convenience load/save for all remotely-synced fields.
 oeffi::RemoteConfig loadRemoteConfig();
-void saveRemoteConfig(const oeffi::RemoteConfig& cfg);
+bool saveRemoteConfig(const oeffi::RemoteConfig& cfg);
 
 }  // namespace persistence

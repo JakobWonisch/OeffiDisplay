@@ -169,7 +169,10 @@ SyncResult sync(bool* outConfigApplied) {
             return SyncResult::Error;
 
         case oeffi::ConfigSyncDecision::ApplyServerConfig:
-            persistence::saveRemoteConfig(serverCfg);
+            if (!persistence::saveRemoteConfig(serverCfg)) {
+                Serial.println("[config] Failed to persist server config to NVS");
+                return SyncResult::Error;
+            }
             if (outConfigApplied != nullptr) {
                 *outConfigApplied = true;
             }
