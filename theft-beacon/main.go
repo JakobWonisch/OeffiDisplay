@@ -51,6 +51,7 @@ type server struct {
 	filesMu        sync.Mutex // serializes beacon JSONL appends
 	now            func() time.Time
 	loginFailDelay time.Duration
+	loginSem       chan struct{}
 }
 
 func envOr(key, fallback string) string {
@@ -314,6 +315,7 @@ func main() {
 		ntfyCfg:        ntfyCfg,
 		now:            func() time.Time { return time.Now().UTC() },
 		loginFailDelay: 500 * time.Millisecond,
+		loginSem:       make(chan struct{}, 2),
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

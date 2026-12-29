@@ -43,7 +43,8 @@ func newTestServer(t *testing.T, adminPassword string, clock *time.Time) *server
 			Interval: 60 * time.Minute,
 			Grace:    10 * time.Minute,
 		},
-		now: func() time.Time { return *clock },
+		now:      func() time.Time { return *clock },
+		loginSem: make(chan struct{}, 2),
 	}
 }
 

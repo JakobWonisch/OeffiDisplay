@@ -216,6 +216,15 @@ func (s *server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		s.renderLogin(w, http.StatusBadRequest, "Invalid form submission.")
 		return
 	}
+	if s.loginSem != nil {
+		select {
+		case s.loginSem <- struct{}{}:
+			defer func() { <-s.loginSem }()
+		default:
+			http.Error(w, "too many login attempts", http.StatusTooManyRequests)
+			return
+		}
+	}
 	password := r.FormValue("password")
 	if err := bcrypt.CompareHashAndPassword(s.adminPassHash, []byte(password)); err != nil {
 		if s.loginFailDelay > 0 {
