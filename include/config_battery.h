@@ -69,7 +69,7 @@ static constexpr uint64_t EINK_FULL_REFRESH_INTERVAL_US =
 // STOLEN_AFTER_MISSES consecutive wakes, the device assumes it was taken. It
 // then wakes every STOLEN_WAKE_INTERVAL_US, scans for networks and tries to
 // POST the scan (BSSIDs + RSSI — enough for Wi-Fi geolocation lookups) to
-// THEFT_BEACON_URL via the first usable open network. Open networks that give
+// HOMEBASE_URL/v1/beacon via the first usable open network. Open networks that give
 // an IP but no working internet are blacklisted for STOLEN_BLACKLIST_US so the
 // next wake tries a different one. The blacklist and miss counter live in RTC
 // memory (survive deep sleep, not power loss — a power-cycled device simply
@@ -84,3 +84,14 @@ static constexpr uint32_t STOLEN_SCAN_TIMEOUT_MS = 15000;
 static constexpr uint32_t STOLEN_OPEN_WIFI_TIMEOUT_MS = 8000;
 static constexpr uint32_t STOLEN_DHCP_TIMEOUT_MS = 5000;
 static constexpr uint32_t STOLEN_BEACON_TIMEOUT_MS = 10000;
+
+// Hourly liveness heartbeat sent to HOMEBASE_URL/v1/heartbeat so the server
+// can track battery life and alert when the display goes offline.
+static constexpr uint64_t HEARTBEAT_INTERVAL_US =
+    60ULL * 60ULL * 1000ULL * 1000ULL;  // 1 h
+static constexpr uint64_t HEARTBEAT_RETRY_US =
+    5ULL * 60ULL * 1000ULL * 1000ULL;   // 5 min backoff after a failed send
+static constexpr uint32_t HEARTBEAT_TIMEOUT_MS = 5000;
+#ifndef HEARTBEAT_URL
+#define HEARTBEAT_URL ""
+#endif

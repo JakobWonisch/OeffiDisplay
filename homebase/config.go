@@ -14,21 +14,15 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 )
-
-//go:embed admin.html
-var adminHTML []byte
 
 //go:embed stops.json.gz
 var stopsJSONGz []byte
 
 var (
-	adminPassword = os.Getenv("ADMIN_PASSWORD")
-	uuidRe        = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	digitsRe      = regexp.MustCompile(`^[0-9]+$`)
-	configsMu     sync.Mutex
+	uuidRe   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	digitsRe = regexp.MustCompile(`^[0-9]+$`)
 )
 
 type DirectionFilter struct {
@@ -163,17 +157,17 @@ func secretMatches(recordHash, providedSecret string) bool {
 	return subtle.ConstantTimeCompare([]byte(recordHash), []byte(got)) == 1
 }
 
-func configsDir() string {
-	return filepath.Join(dataDir, "configs")
+func (s *server) configsDir() string {
+	return filepath.Join(s.dataDir, "configs")
 }
 
-func configPath(uuid string) string {
-	return filepath.Join(configsDir(), uuid+".json")
+func (s *server) configPath(uuid string) string {
+	return filepath.Join(s.configsDir(), uuid+".json")
 }
 
-func loadDeviceRecordLocked(uuid string) (DeviceRecord, bool, error) {
+func (s *server) loadDeviceRecordLocked(uuid string) (DeviceRecord, bool, error) {
 	var rec DeviceRecord
-	data, err := os.ReadFile(configPath(uuid))
+	data, err := os.ReadFile(s.configPath(uuid))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return rec, false, nil
@@ -187,15 +181,15 @@ func loadDeviceRecordLocked(uuid string) (DeviceRecord, bool, error) {
 	return rec, true, nil
 }
 
-func saveDeviceRecordLocked(rec DeviceRecord) error {
-	if err := os.MkdirAll(configsDir(), 0o755); err != nil {
+func (s *server) saveDeviceRecordLocked(rec DeviceRecord) error {
+	if err := os.MkdirAll(s.configsDir(), 0o755); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return err
 	}
-	target := configPath(rec.UUID)
+	target := s.configPath(rec.UUID)
 	tmp := target + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
@@ -212,9 +206,9 @@ func sanitizeMeta(s string, maxLen int) string {
 }
 
 // handleDeviceConfig serves GET and PUT /v1/config?device=<uuid>.
-// Requires BEACON_TOKEN (Bearer) + per-device X-Device-Secret (TOFU on first PUT).
-func handleDeviceConfig(w http.ResponseWriter, r *http.Request) {
-	if !authorized(r) {
+// Requires HOMEBASE_TOKEN (Bearer) + per-device X-Device-Secret (TOFU on first PUT).
+func (s *server) handleDeviceConfig(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -233,14 +227,14 @@ func handleDeviceConfig(w http.ResponseWriter, r *http.Request) {
 
 	variant := sanitizeMeta(r.Header.Get("X-Device-Variant"), 32)
 	fwVersion := sanitizeMeta(r.Header.Get("X-Firmware-Version"), 32)
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := s.now().UTC().Format(time.RFC3339)
 
 	switch r.Method {
 	case http.MethodGet:
-		configsMu.Lock()
-		defer configsMu.Unlock()
+		s.configsMu.Lock()
+		defer s.configsMu.Unlock()
 
-		rec, exists, err := loadDeviceRecordLocked(uuid)
+		rec, exists, err := s.loadDeviceRecordLocked(uuid)
 		if err != nil {
 			log.Printf("config read %s: %v", uuid, err)
 			http.Error(w, "store error", http.StatusInternalServerError)
@@ -262,7 +256,7 @@ func handleDeviceConfig(w http.ResponseWriter, r *http.Request) {
 		if fwVersion != "" {
 			rec.FirmwareVersion = fwVersion
 		}
-		if err := saveDeviceRecordLocked(rec); err != nil {
+		if err := s.saveDeviceRecordLocked(rec); err != nil {
 			log.Printf("config touch %s: %v", uuid, err)
 		}
 
@@ -278,10 +272,10 @@ func handleDeviceConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		cfg := normalizeConfig(incoming)
 
-		configsMu.Lock()
-		defer configsMu.Unlock()
+		s.configsMu.Lock()
+		defer s.configsMu.Unlock()
 
-		rec, exists, err := loadDeviceRecordLocked(uuid)
+		rec, exists, err := s.loadDeviceRecordLocked(uuid)
 		if err != nil {
 			log.Printf("config read %s: %v", uuid, err)
 			http.Error(w, "store error", http.StatusInternalServerError)
@@ -310,7 +304,7 @@ func handleDeviceConfig(w http.ResponseWriter, r *http.Request) {
 		if fwVersion != "" {
 			rec.FirmwareVersion = fwVersion
 		}
-		if err := saveDeviceRecordLocked(rec); err != nil {
+		if err := s.saveDeviceRecordLocked(rec); err != nil {
 			log.Printf("config write %s: %v", uuid, err)
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
@@ -324,37 +318,8 @@ func handleDeviceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// requireAdminAuth protects the admin UI and admin API with HTTP Basic Auth
-// against ADMIN_PASSWORD. Fails closed if ADMIN_PASSWORD is not configured.
-func requireAdminAuth(w http.ResponseWriter, r *http.Request) bool {
-	if adminPassword == "" {
-		http.Error(w, "admin ui disabled: ADMIN_PASSWORD not set", http.StatusServiceUnavailable)
-		return false
-	}
-	user, pass, ok := r.BasicAuth()
-	if !ok || (user != "admin" && user != "") ||
-		subtle.ConstantTimeCompare([]byte(pass), []byte(adminPassword)) != 1 {
-		w.Header().Set("WWW-Authenticate", `Basic realm="Oeffi Display Admin"`)
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return false
-	}
-	return true
-}
-
-func handleAdminPage(w http.ResponseWriter, r *http.Request) {
-	if !requireAdminAuth(w, r) {
-		return
-	}
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(adminHTML)
-}
-
-func handleAdminStops(w http.ResponseWriter, r *http.Request) {
-	if !requireAdminAuth(w, r) {
+func (s *server) handleAdminStops(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdminAPI(w, r) {
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -367,8 +332,8 @@ func handleAdminStops(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(stopsJSONGz)
 }
 
-func handleAdminDevices(w http.ResponseWriter, r *http.Request) {
-	if !requireAdminAuth(w, r) {
+func (s *server) handleAdminDevices(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdminAPI(w, r) {
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -376,10 +341,10 @@ func handleAdminDevices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	configsMu.Lock()
-	defer configsMu.Unlock()
+	s.configsMu.Lock()
+	defer s.configsMu.Unlock()
 
-	entries, err := os.ReadDir(configsDir())
+	entries, err := os.ReadDir(s.configsDir())
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			w.Header().Set("Content-Type", "application/json")
@@ -399,7 +364,7 @@ func handleAdminDevices(w http.ResponseWriter, r *http.Request) {
 		if !uuidRe.MatchString(uuid) {
 			continue
 		}
-		rec, ok, err := loadDeviceRecordLocked(uuid)
+		rec, ok, err := s.loadDeviceRecordLocked(uuid)
 		if err != nil || !ok {
 			continue
 		}
@@ -419,8 +384,8 @@ type adminDeviceUpdate struct {
 	Config *RemoteConfig `json:"config,omitempty"`
 }
 
-func handleAdminDeviceByID(w http.ResponseWriter, r *http.Request) {
-	if !requireAdminAuth(w, r) {
+func (s *server) handleAdminDeviceByID(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdminAPI(w, r) {
 		return
 	}
 	uuid := strings.TrimPrefix(r.URL.Path, "/admin/api/devices/")
@@ -431,9 +396,9 @@ func handleAdminDeviceByID(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		configsMu.Lock()
-		rec, ok, err := loadDeviceRecordLocked(uuid)
-		configsMu.Unlock()
+		s.configsMu.Lock()
+		rec, ok, err := s.loadDeviceRecordLocked(uuid)
+		s.configsMu.Unlock()
 		if err != nil {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
@@ -453,10 +418,10 @@ func handleAdminDeviceByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		configsMu.Lock()
-		defer configsMu.Unlock()
+		s.configsMu.Lock()
+		defer s.configsMu.Unlock()
 
-		rec, ok, err := loadDeviceRecordLocked(uuid)
+		rec, ok, err := s.loadDeviceRecordLocked(uuid)
 		if err != nil {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
@@ -471,8 +436,8 @@ func handleAdminDeviceByID(w http.ResponseWriter, r *http.Request) {
 		if upd.Config != nil {
 			rec.Config = normalizeConfig(*upd.Config)
 		}
-		rec.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-		if err := saveDeviceRecordLocked(rec); err != nil {
+		rec.UpdatedAt = s.now().UTC().Format(time.RFC3339)
+		if err := s.saveDeviceRecordLocked(rec); err != nil {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
 		}
@@ -480,9 +445,9 @@ func handleAdminDeviceByID(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(toDeviceView(rec))
 
 	case http.MethodDelete:
-		configsMu.Lock()
-		err := os.Remove(configPath(uuid))
-		configsMu.Unlock()
+		s.configsMu.Lock()
+		err := os.Remove(s.configPath(uuid))
+		s.configsMu.Unlock()
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				http.Error(w, "device not found", http.StatusNotFound)

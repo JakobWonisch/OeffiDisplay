@@ -45,11 +45,11 @@ std::string formatHexBytes(const uint8_t* bytes, size_t len);
 // Validates canonical lowercase UUID string (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx).
 bool isValidUuid(const std::string& uuid);
 
-// Derives the /v1/config?device=<uuid> URL from THEFT_BEACON_URL
-// (e.g. "https://beacon.example.com/v1/beacon" ->
-//       "https://beacon.example.com/v1/config?device=<uuid>").
-// Returns empty string when beaconUrl or deviceUuid is empty/invalid.
-std::string deriveConfigApiUrl(const std::string& beaconUrl,
+// Derives the /v1/config?device=<uuid> URL from HOMEBASE_URL
+// (e.g. "https://homebase.example.com" ->
+//       "https://homebase.example.com/v1/config?device=<uuid>").
+// Returns empty string when homebaseUrl or deviceUuid is empty/invalid.
+std::string deriveConfigApiUrl(const std::string& homebaseUrl,
                                const std::string& deviceUuid);
 
 // Staggered backoff delay (in seconds) when resending local config until the

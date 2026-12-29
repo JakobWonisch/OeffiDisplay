@@ -705,6 +705,36 @@ void test_remote_config_sync_decisions_and_backoff() {
     TEST_ASSERT_EQUAL(configSyncBackoffSec(10), configSyncBackoffSec(50));
 }
 
+void test_derive_homebase_urls() {
+    TEST_ASSERT_EQUAL_STRING(
+        "https://homebase.example.com/v1/beacon",
+        deriveBeaconUrl("https://homebase.example.com").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://homebase.example.com/v1/beacon",
+        deriveBeaconUrl("https://homebase.example.com/").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://homebase.example.com/v1/beacon",
+        deriveBeaconUrl("https://homebase.example.com/v1/beacon").c_str());
+    TEST_ASSERT_EQUAL_STRING("", deriveBeaconUrl("").c_str());
+
+    TEST_ASSERT_EQUAL_STRING(
+        "https://homebase.example.com/v1/heartbeat",
+        deriveHeartbeatUrl("https://homebase.example.com").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://homebase.example.com/v1/heartbeat",
+        deriveHeartbeatUrl("https://homebase.example.com/").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://homebase.example.com/v1/heartbeat",
+        deriveHeartbeatUrl("https://homebase.example.com/v1/beacon").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://homebase.example.com/v1/heartbeat",
+        deriveHeartbeatUrl("https://homebase.example.com/v1/beacon/").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://homebase.example.com/heartbeat",
+        deriveHeartbeatUrl("https://homebase.example.com/beacon").c_str());
+    TEST_ASSERT_EQUAL_STRING("", deriveHeartbeatUrl("").c_str());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parse_stops_query);
@@ -732,5 +762,6 @@ int main() {
     RUN_TEST(test_remote_config_json_roundtrip);
     RUN_TEST(test_uuid_and_url_derivation);
     RUN_TEST(test_remote_config_sync_decisions_and_backoff);
+    RUN_TEST(test_derive_homebase_urls);
     return UNITY_END();
 }

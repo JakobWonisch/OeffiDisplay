@@ -28,6 +28,7 @@ struct RtcState {
     char markedFwVersion[16];
     int64_t lastWakeUs;
     int64_t lastSleepUs;    // last requested deep-sleep interval
+    int64_t lastAwakeUs;    // awake duration of previous wake (for wall-clock heartbeat pacing)
     int64_t estClockUs;     // local clock estimate: us since midnight, -1 = unset
     int16_t estYear;        // local calendar date of estClockUs (0 = unset)
     uint8_t estMonth;
@@ -38,6 +39,7 @@ struct RtcState {
     int64_t configRetryElapsedUs;  // us accumulated since last dirty-config push failure
     uint32_t configRetryAttempt;   // consecutive dirty-config push failures
     int64_t fetchElapsedUs;        // us accumulated since the last fetch attempt
+    int64_t heartbeatElapsedUs;    // us accumulated since the last heartbeat
     int16_t lastRefreshYear;       // local calendar date of last fetch (0 = unset)
     uint8_t lastRefreshMonth;
     uint8_t lastRefreshDay;
@@ -118,6 +120,14 @@ void resetConfigRetry();
 // noteFullRefresh() when one was scheduled.
 bool isFullRefreshDue();
 void noteFullRefresh();
+
+// Hourly liveness heartbeat pacing: true on the first wake after cold boot
+// and once HEARTBEAT_INTERVAL_US of slept time has accumulated since the last
+// successful heartbeat. heartbeatRemainingUs() returns 0 when due.
+bool isHeartbeatDue();
+void noteHeartbeatSent();
+void noteHeartbeatFailure();
+uint64_t heartbeatRemainingUs();
 
 // RTC wake counter (bumped in begin(), survives deep sleep).
 uint32_t bootCount();

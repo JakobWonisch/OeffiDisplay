@@ -17,7 +17,7 @@ bool isStolenMode();
 
 // One stolen-mode cycle: scans Wi-Fi (the scan doubles as the beacon
 // payload), reconnects to the home network if it reappeared, otherwise tries
-// open networks in RSSI order and POSTs the scan to THEFT_BEACON_URL.
+// open networks in RSSI order and POSTs the scan to HOMEBASE_URL/v1/beacon.
 // Open networks that connect but can't reach the beacon are blacklisted for
 // STOLEN_BLACKLIST_US. Returns true if the home connection was
 // re-established — the caller then continues the normal wake cycle.

@@ -7,6 +7,7 @@
 #include "config.h"
 #include "display.h"
 #include "display_state.h"
+#include "heartbeat.h"
 #include "networking.h"
 #include "ota_updater.h"
 #include "persistence.h"
@@ -192,6 +193,17 @@ bool fetchAndCache() {
     return true;
 }
 
+void maybeSendHeartbeat() {
+    if (!heartbeat::isConfigured() || !battery_power::isHeartbeatDue()) {
+        return;
+    }
+    if (heartbeat::send()) {
+        battery_power::noteHeartbeatSent();
+    } else {
+        battery_power::noteHeartbeatFailure();
+    }
+}
+
 // Advances the RTC paging state and repaints the changed field windows from
 // the cached departures — no Wi-Fi involved. Returns true when at least one
 // departure row was shown.
@@ -340,6 +352,7 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
                 }
             }
             fetchFailed = !fetchAndCache();
+            maybeSendHeartbeat();
         } else {
             display.showLines("Update-Prüfung", "WLAN Fehler", truncSsid.c_str());
             delay(3000);
@@ -364,11 +377,17 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
         cachedDepartures, COARSE_REFRESH_INTERVAL_SEC, fineRefreshSec,
         FINE_REFRESH_THRESHOLD_MIN);
     uint64_t fetchIntervalUs =
-        static_cast<uint64_t>(refreshIntervalSec) * 1000000ULL;
-    if (!alreadyFetched &&
-        (wifiConnected || forceFetch || theft::isStolenMode() ||
-         (haveCreds && (quietActive || battery_power::isFetchDue(fetchIntervalUs))))) {
-        battery_power::noteFetchAttempt();
+        quietActive
+            ? static_cast<uint64_t>(quiet.intervalMin) * 60ULL * 1000000ULL
+            : static_cast<uint64_t>(refreshIntervalSec) * 1000000ULL;
+    bool fetchDue = wifiConnected || forceFetch || theft::isStolenMode() ||
+                    (haveCreds && battery_power::isFetchDue(fetchIntervalUs));
+    bool heartbeatDue =
+        haveCreds && heartbeat::isConfigured() && battery_power::isHeartbeatDue();
+    if (!alreadyFetched && (fetchDue || heartbeatDue)) {
+        if (fetchDue) {
+            battery_power::noteFetchAttempt();
+        }
         bool connected =
             wifiConnected || battery_power::connectWifi(wifiSsid, wifiPass);
         if (connected) {
@@ -385,7 +404,10 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
                 quietActive = oeffi::isQuietTime(h * 60 + m, quiet.startMin,
                                                  quiet.endMin);
             }
-            fetchFailed = !fetchAndCache();
+            if (fetchDue) {
+                fetchFailed = !fetchAndCache();
+            }
+            maybeSendHeartbeat();
             int dayKey = oeffi_clock::localDayKey();
             int curMin = oeffi_clock::minutesOfDay();
             bool ranOtaCheck = false;
@@ -435,6 +457,7 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
                     theft::clearHomeMisses();
                     battery_power::markFirmwareValidOnce();
                     fetchFailed = !fetchAndCache();
+                    maybeSendHeartbeat();
                 } else {
                     display.hibernate();
                     battery_power::sleepDeep(STOLEN_WAKE_INTERVAL_US);
@@ -447,10 +470,17 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
 
     bool hadDepartures = renderDepartureRows(haveCreds, fetchFailed);
 
-    if (quietActive) {
-        return static_cast<uint64_t>(quiet.intervalMin) * 60ULL * 1000000ULL;
+    uint64_t sleepUs =
+        quietActive
+            ? static_cast<uint64_t>(quiet.intervalMin) * 60ULL * 1000000ULL
+            : (hadDepartures ? WAKE_INTERVAL_US : IDLE_WAKE_INTERVAL_US);
+    if (haveCreds && !theft::isStolenMode() && heartbeat::isConfigured()) {
+        uint64_t hbRem = battery_power::heartbeatRemainingUs();
+        if (hbRem > 0 && hbRem < sleepUs) {
+            sleepUs = hbRem < WAKE_INTERVAL_US ? WAKE_INTERVAL_US : hbRem;
+        }
     }
-    return hadDepartures ? WAKE_INTERVAL_US : IDLE_WAKE_INTERVAL_US;
+    return sleepUs;
 }
 
 void setup() {

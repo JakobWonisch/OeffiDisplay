@@ -39,8 +39,8 @@ bool beginRequest(HTTPClient& http,
     http.addHeader("X-Device-Secret", secret.c_str());
     http.addHeader("X-Device-Variant", VARIANT_NAME);
     http.addHeader("X-Firmware-Version", FIRMWARE_VERSION);
-    if (std::strlen(THEFT_BEACON_TOKEN) > 0) {
-        http.addHeader("Authorization", "Bearer " THEFT_BEACON_TOKEN);
+    if (std::strlen(HOMEBASE_TOKEN) > 0) {
+        http.addHeader("Authorization", "Bearer " HOMEBASE_TOKEN);
     }
     return true;
 }
@@ -127,10 +127,11 @@ SyncResult sync(bool* outConfigApplied) {
 
     std::string uuid = persistence::loadOrCreateDeviceUuid();
     std::string secret = persistence::loadOrCreateDeviceSecret();
-    std::string url = oeffi::deriveConfigApiUrl(THEFT_BEACON_URL, uuid);
-    if (url.empty()) {
+    std::string url = oeffi::deriveConfigApiUrl(HOMEBASE_URL, uuid);
+    if (url.empty() ||
+        url.find("://homebase.example.com") != std::string::npos) {
         Serial.println("[config] No valid config API URL");
-        return SyncResult::Error;
+        return SyncResult::Disabled;
     }
 
     oeffi::RemoteConfig localCfg = persistence::loadRemoteConfig();

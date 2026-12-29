@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Öffi Display – Remote Admin</title>
+    <title>Öffi Display – Homebase Admin</title>
 
     <style>
         html, body, div, span, h1, h2, h3, p, a, ul, li, form, label, section {
@@ -177,13 +177,90 @@
         .status-ok { color: #1b6e1b; }
         .status-err { color: var(--primary); }
 
+        .topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
+            flex-wrap: wrap;
+            margin-bottom: 1.5rem;
+        }
+        .topbar h1 { margin-bottom: 0; }
+
+        .hb-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+            margin-bottom: 0.75rem;
+        }
+        .hb-pill {
+            display: inline-block;
+            font-size: 0.8rem;
+            font-weight: bold;
+            text-transform: uppercase;
+            padding: 0.2rem 0.55rem;
+            border: 2px solid var(--dark);
+        }
+        .hb-pill.online { border-color: #1b6e1b; color: #1b6e1b; background: #effaf0; }
+        .hb-pill.overdue { border-color: var(--primary); color: var(--primary); background: #fff5f5; }
+        .hb-pill.never { border-color: #666; color: #666; background: #f5f5f5; }
+
+        .hb-summary { font-size: 0.95rem; margin-bottom: 0.75rem; }
+        .hb-meta { font-size: 0.85rem; color: #555; margin-bottom: 0.75rem; }
+        .hb-table-wrap { overflow-x: auto; }
+        table.hb-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+        table.hb-table th, table.hb-table td {
+            text-align: left;
+            padding: 0.4rem 0.5rem;
+            border-bottom: 1px solid #ddd;
+        }
+        table.hb-table th { border-bottom: 2px solid var(--dark); font-weight: bold; }
+        table.hb-table td.mono { font-family: monospace; font-size: 0.82rem; }
+
         #editor.hidden { display: none; }
     </style>
 </head>
 <body>
     <div class="container">
+        <div class="section topbar">
+            <h1>Öffi Display – Homebase</h1>
+            <form method="post" action="/admin/logout" style="margin:0;">
+                <button type="submit">Abmelden</button>
+            </form>
+        </div>
+
         <div class="section">
-            <h1>Öffi Display – Geräte</h1>
+            <div class="hb-header">
+                <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+                    <h2 style="margin-bottom:0;">Akku-Heartbeat</h2>
+                    <span id="hb-pill" class="hb-pill never">Lade...</span>
+                </div>
+                <button type="button" id="refresh-heartbeats">Aktualisieren</button>
+            </div>
+            <p id="hb-summary" class="hb-summary">Lade Heartbeats...</p>
+            <p id="hb-meta" class="hb-meta"></p>
+            <div class="hb-table-wrap">
+                <table class="hb-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Zeitpunkt</th>
+                            <th>Alter</th>
+                            <th>Gerät</th>
+                            <th>IP</th>
+                        </tr>
+                    </thead>
+                    <tbody id="hb-rows">
+                        <tr><td colspan="5">Noch keine Pings.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>Geräte (Remote-Konfiguration)</h2>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;">
                 <p id="devices-summary">Lade Geräte...</p>
                 <button type="button" id="refresh-devices">Aktualisieren</button>
@@ -608,6 +685,75 @@
             return { ...baseConfig(), ...patch };
         }
 
+        async function loadHeartbeats() {
+            const resp = await fetch("/admin/api/heartbeats");
+            if (resp.status === 401) {
+                window.location.href = "/admin";
+                return;
+            }
+            if (!resp.ok) {
+                document.getElementById("hb-summary").textContent = `Fehler beim Laden (${resp.status})`;
+                return;
+            }
+            const data = await resp.json();
+            const pill = document.getElementById("hb-pill");
+            pill.className = "hb-pill " + (data.status || "never");
+            if (data.status === "online") {
+                pill.textContent = "Online";
+            } else if (data.status === "overdue") {
+                pill.textContent = "Überfällig";
+            } else {
+                pill.textContent = "Kein Ping";
+            }
+
+            const summary = document.getElementById("hb-summary");
+            if (data.lastPing) {
+                const dt = new Date(data.lastPing.receivedAt);
+                const formatted = isNaN(dt.getTime()) ? data.lastPing.receivedAt : dt.toLocaleString();
+                summary.textContent = `Letzter Ping: ${formatted} (vor ${data.lastPing.age})`;
+            } else {
+                summary.textContent = "Noch kein Heartbeat empfangen.";
+            }
+
+            const threshMin = Math.round((data.thresholdSec || 0) / 60);
+            const intMin = Math.round((data.intervalSec || 0) / 60);
+            const graceMin = Math.round((data.graceSec || 0) / 60);
+            document.getElementById("hb-meta").textContent =
+                `Schwellwert: ${threshMin} Min (${intMin} Min + ${graceMin} Min Toleranz) · ntfy: ${data.ntfyEnabled ? "aktiv" : "nicht konfiguriert"}`;
+
+            const tbody = document.getElementById("hb-rows");
+            tbody.innerHTML = "";
+            const pings = data.pings || [];
+            if (pings.length === 0) {
+                const tr = document.createElement("tr");
+                const td = document.createElement("td");
+                td.colSpan = 5;
+                td.textContent = "Noch keine Pings.";
+                tr.appendChild(td);
+                tbody.appendChild(tr);
+                return;
+            }
+            pings.forEach((p, i) => {
+                const tr = document.createElement("tr");
+                const dt = new Date(p.receivedAt);
+                const formatted = isNaN(dt.getTime()) ? p.receivedAt : dt.toLocaleString();
+                const cells = [
+                    { text: String(i + 1), cls: "" },
+                    { text: formatted, cls: "mono" },
+                    { text: p.age, cls: "" },
+                    { text: p.device || "–", cls: "mono" },
+                    { text: p.remoteAddr || "–", cls: "mono" },
+                ];
+                for (const c of cells) {
+                    const td = document.createElement("td");
+                    if (c.cls) td.className = c.cls;
+                    td.textContent = c.text;
+                    tr.appendChild(td);
+                }
+                tbody.appendChild(tr);
+            });
+        }
+
         window.addEventListener("load", async () => {
             const picker = document.getElementById("station-picker");
             const addBtn = document.getElementById("add-station");
@@ -634,6 +780,7 @@
                 }
             }
 
+            document.getElementById("refresh-heartbeats").addEventListener("click", () => loadHeartbeats());
             document.getElementById("refresh-devices").addEventListener("click", () => loadDevices());
             document.getElementById("save-name").addEventListener("click", () => {
                 saveCurrentDevice({ name: document.getElementById("deviceName").value }, "name-status");
@@ -683,7 +830,7 @@
                 }
             });
 
-            await loadDevices();
+            await Promise.all([loadHeartbeats(), loadDevices()]);
         });
     </script>
 </body>

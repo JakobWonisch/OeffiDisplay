@@ -1,0 +1,347 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+func newTestServer(t *testing.T, adminPassword string, clock *time.Time) *server {
+	t.Helper()
+	dir := t.TempDir()
+	store, err := openHeartbeatStore(filepath.Join(dir, "heartbeat.db"))
+	if err != nil {
+		t.Fatalf("openHeartbeatStore: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	var hash []byte
+	if adminPassword != "" {
+		hash, err = bcrypt.GenerateFromPassword([]byte(adminPassword), bcrypt.MinCost)
+		if err != nil {
+			t.Fatalf("bcrypt: %v", err)
+		}
+	}
+
+	return &server{
+		dataDir:       dir,
+		homebaseToken: "secret-token",
+		adminPassHash: hash,
+		sessionSecret: initSessionSecret("test-session-secret", hash),
+		store:         store,
+		ntfyCfg: NtfyConfig{
+			Interval: 60 * time.Minute,
+			Grace:    10 * time.Minute,
+		},
+		now:      func() time.Time { return *clock },
+		loginSem: make(chan struct{}, 2),
+	}
+}
+
+func TestHeartbeatEndpoint(t *testing.T) {
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	srv := newTestServer(t, "", &now)
+	h := srv.routes()
+
+	// Unauthenticated request rejected.
+	req := httptest.NewRequest(http.MethodPost, "/v1/heartbeat", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rec.Code)
+	}
+
+	// Empty body accepted.
+	req = httptest.NewRequest(http.MethodPost, "/v1/heartbeat", nil)
+	req.Header.Set("Authorization", "Bearer secret-token")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 for empty body, got %d", rec.Code)
+	}
+
+	// JSON body with device accepted.
+	now = now.Add(time.Hour)
+	req = httptest.NewRequest(http.MethodPost, "/v1/heartbeat", strings.NewReader(`{"device":"aa:bb:cc:dd:ee:ff"}`))
+	req.Header.Set("Authorization", "Bearer secret-token")
+	req.Header.Set("X-Forwarded-For", "203.0.113.5")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 for json body, got %d", rec.Code)
+	}
+
+	pings, err := srv.store.Recent(10)
+	if err != nil {
+		t.Fatalf("Recent: %v", err)
+	}
+	if len(pings) != 2 {
+		t.Fatalf("expected 2 pings, got %d", len(pings))
+	}
+	if pings[0].Device != "aa:bb:cc:dd:ee:ff" || pings[0].RemoteAddr != "203.0.113.5" {
+		t.Fatalf("unexpected latest ping: %+v", pings[0])
+	}
+	if pings[1].Device != "" {
+		t.Fatalf("expected empty device for first ping, got %q", pings[1].Device)
+	}
+}
+
+func TestParsePasswordHash(t *testing.T) {
+	raw, err := bcrypt.GenerateFromPassword([]byte("hunter2"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parsePasswordHash(string(raw))
+	if err != nil || string(got) != string(raw) {
+		t.Fatalf("raw bcrypt failed: got=%q err=%v", got, err)
+	}
+
+	b64 := base64.StdEncoding.EncodeToString(raw)
+	got, err = parsePasswordHash(b64)
+	if err != nil || string(got) != string(raw) {
+		t.Fatalf("base64 bcrypt failed: got=%q err=%v", got, err)
+	}
+
+	if got, err := parsePasswordHash(""); err != nil || got != nil {
+		t.Fatalf("empty hash should disable admin: got=%q err=%v", got, err)
+	}
+
+	if _, err := parsePasswordHash("not-a-bcrypt-hash"); err == nil {
+		t.Fatal("expected error for invalid hash")
+	}
+}
+
+func TestAdminAuthAndLast24Pings(t *testing.T) {
+	now := time.Date(2026, 12, 29, 15, 0, 0, 0, time.UTC)
+	srv := newTestServer(t, "s3cr3t!", &now)
+	h := srv.routes()
+
+	// Seed 26 pings spaced 1 hour apart (oldest at -26h, newest at -1h).
+	for i := 26; i >= 1; i-- {
+		ts := now.Add(-time.Duration(i) * time.Hour)
+		if _, err := srv.store.Record(ts, "aa:bb:cc:dd:ee:ff", "192.0.2.1"); err != nil {
+			t.Fatalf("seed record: %v", err)
+		}
+	}
+
+	// Unauthenticated GET /admin shows login form.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Anmelden") {
+		t.Fatalf("expected login page, got %d", rec.Code)
+	}
+
+	// Unauthenticated GET /admin/api/heartbeats returns 401.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/api/heartbeats", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on unauthenticated heartbeats API, got %d", rec.Code)
+	}
+
+	// Wrong password fails with 401.
+	form := url.Values{"password": {"wrong"}}.Encode()
+	req := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on wrong password, got %d", rec.Code)
+	}
+
+	// Right password redirects to /admin with session cookie.
+	form = url.Values{"password": {"s3cr3t!"}}.Encode()
+	req = httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("expected 303 on login, got %d", rec.Code)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 || cookies[0].Name != sessionCookieName {
+		t.Fatalf("expected session cookie, got %+v", cookies)
+	}
+
+	// Authenticated GET /admin renders the unified admin SPA.
+	req = httptest.NewRequest(http.MethodGet, "/admin", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on dashboard, got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "Akku-Heartbeat") {
+		t.Fatalf("expected heartbeat section in admin UI")
+	}
+
+	// Authenticated GET /admin/api/heartbeats returns online status and exactly 24 pings.
+	req = httptest.NewRequest(http.MethodGet, "/admin/api/heartbeats", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on heartbeats API, got %d", rec.Code)
+	}
+	var hb heartbeatsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&hb); err != nil {
+		t.Fatalf("decode heartbeats: %v", err)
+	}
+	if hb.Status != "online" {
+		t.Fatalf("expected status=online, got %q", hb.Status)
+	}
+	if len(hb.Pings) != 24 {
+		t.Fatalf("expected 24 pings, got %d", len(hb.Pings))
+	}
+
+	// Logout clears cookie.
+	req = httptest.NewRequest(http.MethodPost, "/admin/logout", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("expected 303 on logout, got %d", rec.Code)
+	}
+
+	// Rotating ADMIN_PASSWORD_HASH with the same SESSION_SECRET invalidates old cookies.
+	newHash, err := bcrypt.GenerateFromPassword([]byte("new-password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.adminPassHash = newHash
+	srv.sessionSecret = initSessionSecret("test-session-secret", newHash)
+	req = httptest.NewRequest(http.MethodGet, "/admin", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "Anmelden") {
+		t.Fatalf("expected old session cookie to be rejected after password rotation")
+	}
+}
+
+func TestAdminDisabledWhenNoHash(t *testing.T) {
+	now := time.Now().UTC()
+	srv := newTestServer(t, "", &now)
+	rec := httptest.NewRecorder()
+	srv.routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when ADMIN_PASSWORD_HASH unset, got %d", rec.Code)
+	}
+}
+
+func TestOverdueNtfyNotification(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		requests []struct {
+			Auth  string
+			Title string
+			Body  string
+		}
+	)
+	ntfySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		requests = append(requests, struct {
+			Auth  string
+			Title string
+			Body  string
+		}{
+			Auth:  r.Header.Get("Authorization"),
+			Title: r.Header.Get("Title"),
+			Body:  string(b),
+		})
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ntfySrv.Close()
+
+	base := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	srv := newTestServer(t, "", &base)
+	cfg := NtfyConfig{
+		URL:        ntfySrv.URL + "/oeffi",
+		Token:      "tk_test",
+		Interval:   60 * time.Minute,
+		Grace:      10 * time.Minute,
+		HTTPClient: ntfySrv.Client(),
+	}
+
+	// No pings yet -> no alert.
+	sent, err := checkOverdue(context.Background(), srv.store, cfg, base)
+	if err != nil || sent {
+		t.Fatalf("expected no alert with empty DB, got sent=%v err=%v", sent, err)
+	}
+
+	// Record a ping at 10:00.
+	if _, err := srv.store.Record(base, "aa:bb:cc:dd:ee:ff", "192.0.2.1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// At 11:09 (69m elapsed, within 60m+10m) -> no alert.
+	sent, err = checkOverdue(context.Background(), srv.store, cfg, base.Add(69*time.Minute))
+	if err != nil || sent {
+		t.Fatalf("expected no alert at 69m, got sent=%v err=%v", sent, err)
+	}
+
+	// At 11:11 (71m elapsed, >10m overdue) -> sends 1 alert.
+	sent, err = checkOverdue(context.Background(), srv.store, cfg, base.Add(71*time.Minute))
+	if err != nil || !sent {
+		t.Fatalf("expected alert at 71m, got sent=%v err=%v", sent, err)
+	}
+
+	// At 11:15 (still overdue, same last heartbeat) -> no duplicate alert.
+	sent, err = checkOverdue(context.Background(), srv.store, cfg, base.Add(75*time.Minute))
+	if err != nil || sent {
+		t.Fatalf("expected no duplicate alert, got sent=%v err=%v", sent, err)
+	}
+
+	// Device comes back online at 12:00, then goes silent again -> alerts again at 13:15.
+	if _, err := srv.store.Record(base.Add(2*time.Hour), "aa:bb:cc:dd:ee:ff", "192.0.2.1"); err != nil {
+		t.Fatal(err)
+	}
+	sent, err = checkOverdue(context.Background(), srv.store, cfg, base.Add(3*time.Hour+15*time.Minute))
+	if err != nil || !sent {
+		t.Fatalf("expected second alert for new outage, got sent=%v err=%v", sent, err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(requests) != 2 {
+		t.Fatalf("expected 2 ntfy requests, got %d", len(requests))
+	}
+	if requests[0].Auth != "Bearer tk_test" || requests[0].Title != "Öffi Display offline" {
+		t.Fatalf("unexpected ntfy headers: %+v", requests[0])
+	}
+}
+
+func TestNtfyBasicAuth(t *testing.T) {
+	var gotUser, gotPass string
+	var ok bool
+	ntfySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUser, gotPass, ok = r.BasicAuth()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ntfySrv.Close()
+
+	cfg := NtfyConfig{
+		URL:        ntfySrv.URL + "/oeffi",
+		User:       "jakob",
+		Pass:       "my-ntfy-pass",
+		HTTPClient: ntfySrv.Client(),
+	}
+	if err := sendNtfyNotification(context.Background(), cfg, "Test", "Body"); err != nil {
+		t.Fatalf("sendNtfyNotification: %v", err)
+	}
+	if !ok || gotUser != "jakob" || gotPass != "my-ntfy-pass" {
+		t.Fatalf("expected basic auth jakob/my-ntfy-pass, got ok=%v user=%q pass=%q", ok, gotUser, gotPass)
+	}
+}

@@ -13,8 +13,9 @@ Wiener Linien departure display in two hardware variants built from one repo:
 
 The firmware is C++ (Arduino framework) built with PlatformIO. `api-proxy/` is a legacy Flask
 service kept for reference — the firmware calls the Wiener Linien realtime API directly over
-HTTPS. `theft-beacon/` is a tiny Go service (scratch Docker image) receiving Wi-Fi scan
-beacons when the battery variant runs in stolen mode. `data-cleanup/` is an offline CPython
+HTTPS. `homebase/` is a Go service (scratch Docker image) handling stolen-mode Wi-Fi scan
+beacons, hourly battery heartbeats (SQLite + ntfy overdue alerts), remote device config sync,
+and a unified `/admin` web UI. `data-cleanup/` is an offline CPython
 script turning Wiener Linien OGD CSVs into
 `assets/clean-stops.csv`. `model/` holds STL files for the 3D-printed housing; `http/` holds a
 sample API request.
@@ -121,10 +122,10 @@ seeded by `syncLocalClock` after each NTP sync) when POSIX `time()` is unsynced 
 - `src/battery/theft.cpp`: stolen mode. If the configured Wi-Fi is unreachable for
   `STOLEN_AFTER_MISSES` consecutive wakes, the device wakes every
   `STOLEN_WAKE_INTERVAL_US`, scans networks, reconnects if home Wi-Fi reappears, else POSTs
-  the scan (BSSIDs/SSIDs/RSSI/channel) to `THEFT_BEACON_URL` over the first usable open
+  the scan (BSSIDs/SSIDs/RSSI/channel) to `HOMEBASE_URL/v1/beacon` over the first usable open
   network. APs that connect but can't deliver (captive portal, filtered egress, server down)
   are BSSID-blacklisted for `STOLEN_BLACKLIST_US` in RTC memory. Only HTTP 204 counts as
-  delivered (portal 200s must not fake success). `theft-beacon/` holds the Go receiver.
+  delivered (portal 200s must not fake success). `homebase/` holds the Go backend.
 
 ## Build / release
 
@@ -133,7 +134,7 @@ seeded by `syncLocalClock` after each NTP sync) when POSIX `time()` is unsynced 
   and gzips `startup.html` + `clean-stops.csv` (as JSON) into `include/generated_assets.h`
   (gitignored, regenerated on build).
 - `scripts/env_flags.py` (pre-build): appends `-D` flags for `FIRMWARE_VERSION`,
-  `THEFT_BEACON_URL`, `THEFT_BEACON_TOKEN` from same-named env vars (CI sets them from the git
+  `HOMEBASE_URL`, `HOMEBASE_TOKEN`, `HEARTBEAT_URL` from same-named env vars (CI sets them from the git
   tag / repo variables+secrets; local builds use the config.h defaults). Do NOT use
   `PLATFORMIO_BUILD_FLAGS` for this — it replaces `build_flags` wholesale.
 - OTA assets: releases attach `firmware-wall.bin`, `firmware-battery.bin`, and `firmware.bin`

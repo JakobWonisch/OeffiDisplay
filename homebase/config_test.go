@@ -5,37 +5,58 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
-func setupTestServer(t *testing.T, tok, adminPw string) *httptest.Server {
+func setupHTTPTestServer(t *testing.T, tok, adminPw string) *httptest.Server {
 	t.Helper()
-	origDir, origTok, origAdmin := dataDir, beaconToken, adminPassword
-	dataDir = t.TempDir()
-	beaconToken = tok
-	adminPassword = adminPw
-	t.Cleanup(func() {
-		dataDir = origDir
-		beaconToken = origTok
-		adminPassword = origAdmin
-	})
-	srv := httptest.NewServer(newMux())
+	now := time.Date(2026, 12, 29, 15, 0, 0, 0, time.UTC)
+	s := newTestServer(t, adminPw, &now)
+	s.homebaseToken = tok
+	srv := httptest.NewServer(s.routes())
 	t.Cleanup(srv.Close)
 	return srv
 }
 
+func loginAdminCookie(t *testing.T, srv *httptest.Server, password string) *http.Cookie {
+	t.Helper()
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	form := url.Values{"password": {password}}.Encode()
+	resp, err := client.Post(srv.URL+"/admin/login", "application/x-www-form-urlencoded", strings.NewReader(form))
+	if err != nil {
+		t.Fatalf("login POST: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("expected 303 on login, got %d", resp.StatusCode)
+	}
+	for _, c := range resp.Cookies() {
+		if c.Name == sessionCookieName {
+			return c
+		}
+	}
+	t.Fatal("session cookie not set on login")
+	return nil
+}
+
 func TestDeviceConfigAuthAndTOFU(t *testing.T) {
-	srv := setupTestServer(t, "shared-token", "super-secret-admin")
+	srv := setupHTTPTestServer(t, "shared-token", "super-secret-admin")
 	client := srv.Client()
 
 	uuid := "550e8400-e29b-41d4-a716-446655440000"
 	secretA := strings.Repeat("a", 64)
 	secretB := strings.Repeat("b", 64)
-	url := srv.URL + "/v1/config?device=" + uuid
+	cfgURL := srv.URL + "/v1/config?device=" + uuid
 
 	// 1. Missing bearer token -> 401
-	req, _ := http.NewRequest(http.MethodGet, url, nil)
+	req, _ := http.NewRequest(http.MethodGet, cfgURL, nil)
 	req.Header.Set("X-Device-Secret", secretA)
 	resp, err := client.Do(req)
 	if err != nil {
@@ -47,7 +68,7 @@ func TestDeviceConfigAuthAndTOFU(t *testing.T) {
 	}
 
 	// 2. Missing device secret -> 401
-	req, _ = http.NewRequest(http.MethodGet, url, nil)
+	req, _ = http.NewRequest(http.MethodGet, cfgURL, nil)
 	req.Header.Set("Authorization", "Bearer shared-token")
 	resp, _ = client.Do(req)
 	resp.Body.Close()
@@ -56,7 +77,7 @@ func TestDeviceConfigAuthAndTOFU(t *testing.T) {
 	}
 
 	// 3. Unknown UUID GET -> 404
-	req, _ = http.NewRequest(http.MethodGet, url, nil)
+	req, _ = http.NewRequest(http.MethodGet, cfgURL, nil)
 	req.Header.Set("Authorization", "Bearer shared-token")
 	req.Header.Set("X-Device-Secret", secretA)
 	resp, _ = client.Do(req)
@@ -79,7 +100,7 @@ func TestDeviceConfigAuthAndTOFU(t *testing.T) {
 		FineRefreshSec:  20,
 	}
 	body, _ := json.Marshal(initialCfg)
-	req, _ = http.NewRequest(http.MethodPut, url, bytes.NewReader(body))
+	req, _ = http.NewRequest(http.MethodPut, cfgURL, bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer shared-token")
 	req.Header.Set("X-Device-Secret", secretA)
 	req.Header.Set("X-Device-Variant", "battery")
@@ -98,7 +119,7 @@ func TestDeviceConfigAuthAndTOFU(t *testing.T) {
 	}
 
 	// 5. Same UUID with wrong X-Device-Secret -> 403 on both GET and PUT
-	req, _ = http.NewRequest(http.MethodGet, url, nil)
+	req, _ = http.NewRequest(http.MethodGet, cfgURL, nil)
 	req.Header.Set("Authorization", "Bearer shared-token")
 	req.Header.Set("X-Device-Secret", secretB)
 	resp, _ = client.Do(req)
@@ -107,7 +128,7 @@ func TestDeviceConfigAuthAndTOFU(t *testing.T) {
 		t.Fatalf("expected 403 on GET with wrong secret, got %d", resp.StatusCode)
 	}
 
-	req, _ = http.NewRequest(http.MethodPut, url, bytes.NewReader(body))
+	req, _ = http.NewRequest(http.MethodPut, cfgURL, bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer shared-token")
 	req.Header.Set("X-Device-Secret", secretB)
 	resp, _ = client.Do(req)
@@ -117,7 +138,7 @@ func TestDeviceConfigAuthAndTOFU(t *testing.T) {
 	}
 
 	// 6. Correct secret GET -> 200 with stored config
-	req, _ = http.NewRequest(http.MethodGet, url, nil)
+	req, _ = http.NewRequest(http.MethodGet, cfgURL, nil)
 	req.Header.Set("Authorization", "Bearer shared-token")
 	req.Header.Set("X-Device-Secret", secretA)
 	resp, _ = client.Do(req)
@@ -128,19 +149,19 @@ func TestDeviceConfigAuthAndTOFU(t *testing.T) {
 }
 
 func TestAdminAPIAuthAndCRUD(t *testing.T) {
-	// Admin routes fail closed when ADMIN_PASSWORD is unset.
-	srvDisabled := setupTestServer(t, "shared-token", "")
+	// Admin routes fail closed when ADMIN_PASSWORD_HASH is unset.
+	srvDisabled := setupHTTPTestServer(t, "shared-token", "")
 	resp, err := srvDisabled.Client().Get(srvDisabled.URL + "/admin/api/devices")
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 when ADMIN_PASSWORD unset, got %d", resp.StatusCode)
+		t.Fatalf("expected 503 when ADMIN_PASSWORD_HASH unset, got %d", resp.StatusCode)
 	}
 
-	// With ADMIN_PASSWORD set, BEACON_TOKEN alone must NOT grant admin access.
-	srv := setupTestServer(t, "shared-token", "admin-pass-123")
+	// With ADMIN_PASSWORD_HASH set, HOMEBASE_TOKEN alone must NOT grant admin access.
+	srv := setupHTTPTestServer(t, "shared-token", "admin-pass-123")
 	client := srv.Client()
 
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/admin/api/devices", nil)
@@ -148,8 +169,10 @@ func TestAdminAPIAuthAndCRUD(t *testing.T) {
 	resp, _ = client.Do(req)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("expected 401 when using BEACON_TOKEN on admin route, got %d", resp.StatusCode)
+		t.Fatalf("expected 401 when using HOMEBASE_TOKEN on admin route, got %d", resp.StatusCode)
 	}
+
+	sessionCookie := loginAdminCookie(t, srv, "admin-pass-123")
 
 	// Register a device first
 	uuid := "123e4567-e89b-42d3-a456-426614174000"
@@ -166,9 +189,9 @@ func TestAdminAPIAuthAndCRUD(t *testing.T) {
 		t.Fatalf("device register failed: %d", resp.StatusCode)
 	}
 
-	// List devices with admin Basic Auth — must not leak secretHash
+	// List devices with admin session cookie — must not leak secretHash
 	listReq, _ := http.NewRequest(http.MethodGet, srv.URL+"/admin/api/devices", nil)
-	listReq.SetBasicAuth("admin", "admin-pass-123")
+	listReq.AddCookie(sessionCookie)
 	resp, _ = client.Do(listReq)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 listing devices, got %d", resp.StatusCode)
@@ -183,7 +206,7 @@ func TestAdminAPIAuthAndCRUD(t *testing.T) {
 	// Admin updates device config + friendly name
 	updReq, _ := http.NewRequest(http.MethodPut, srv.URL+"/admin/api/devices/"+uuid,
 		strings.NewReader(`{"name":"Wohnzimmer","config":{"stops":[],"displayMode":"one_line","displayRotation":2,"quietTime":{"startMin":0,"endMin":360,"intervalMin":30},"fineRefreshSec":10}}`))
-	updReq.SetBasicAuth("admin", "admin-pass-123")
+	updReq.AddCookie(sessionCookie)
 	resp, _ = client.Do(updReq)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 on admin PUT, got %d", resp.StatusCode)
@@ -204,7 +227,7 @@ func TestAdminAPIAuthAndCRUD(t *testing.T) {
 
 	// Admin deletes device
 	delReq, _ := http.NewRequest(http.MethodDelete, srv.URL+"/admin/api/devices/"+uuid, nil)
-	delReq.SetBasicAuth("admin", "admin-pass-123")
+	delReq.AddCookie(sessionCookie)
 	resp, _ = client.Do(delReq)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent {
