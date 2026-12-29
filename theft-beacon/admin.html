@@ -322,17 +322,18 @@
                 const station = stationList.find(x => String(x.id) === String(stationId));
                 if (!station) return;
                 if (this.stations.every(x => String(x.id) !== String(station.id))) {
-                    this.stations.push(station);
+                    this.stations.push({ ...station, directions: [...station.directions] });
                 }
             }
 
             removeStation(station) {
                 this.stations = this.stations.filter(x => String(x.id) !== String(station.id));
-                delete this.directions[station.id];
+                delete this.directions[String(station.id)];
             }
 
             addDirection(stopId, lineId, directionId, rbl = "") {
-                let ds = this.directions[stopId] || [];
+                const key = String(stopId);
+                let ds = this.directions[key] || [];
                 const normRbl = rbl ? String(rbl) : "";
                 if (!ds.some(d => String(d.lineId) === String(lineId) && String(d.directionId) === String(directionId) && (d.rbl || "") === normRbl)) {
                     ds.push({
@@ -341,14 +342,15 @@
                         rbl: normRbl,
                     });
                 }
-                this.directions[stopId] = ds;
+                this.directions[key] = ds;
             }
 
             removeDirection(stopId, lineId, directionId, rbl = "") {
-                const ds = this.directions[stopId];
+                const key = String(stopId);
+                const ds = this.directions[key];
                 if (!ds) return;
                 const normRbl = rbl ? String(rbl) : "";
-                this.directions[stopId] = ds.filter(
+                this.directions[key] = ds.filter(
                     d => !(String(d.lineId) === String(lineId) && String(d.directionId) === String(directionId) && (d.rbl || "") === normRbl)
                 );
             }
@@ -356,23 +358,50 @@
             loadFromConfig(stops) {
                 this.clear();
                 for (const s of (stops || [])) {
-                    const station = stationList.find(x => String(x.id) === String(s.stopId));
-                    if (!station) continue;
-                    this.addStation(s.stopId);
+                    const stopId = String(s.stopId);
+                    const catalogStation = stationList.find(x => String(x.id) === stopId);
+                    let station = this.stations.find(x => String(x.id) === stopId);
+                    if (!station) {
+                        station = catalogStation
+                            ? { ...catalogStation, directions: [...catalogStation.directions] }
+                            : { id: stopId, name: `Station ${stopId} (nicht im Katalog)`, directions: [] };
+                        this.stations.push(station);
+                    }
                     for (const d of (s.directions || [])) {
-                        if (d.rbl) {
+                        const normRbl = d.rbl ? String(d.rbl) : "";
+                        if (normRbl) {
                             const match = station.directions.find(
-                                sd => String(sd.lineId) === String(d.lineId) && String(sd.directionId) === String(d.directionId) && String(sd.rbl || "") === String(d.rbl)
+                                sd => String(sd.lineId) === String(d.lineId) && String(sd.directionId) === String(d.directionId) && String(sd.rbl || "") === normRbl
                             );
                             if (match) {
-                                this.addDirection(s.stopId, d.lineId, d.directionId, match.rbl);
+                                this.addDirection(stopId, d.lineId, d.directionId, match.rbl);
+                            } else {
+                                station.directions.push({
+                                    lineId: String(d.lineId),
+                                    directionId: String(d.directionId),
+                                    rbl: normRbl,
+                                    lineName: `Linie ${d.lineId}`,
+                                    directionName: `Richtung ${d.directionId} (nicht im Katalog)`,
+                                });
+                                this.addDirection(stopId, d.lineId, d.directionId, normRbl);
                             }
                         } else {
                             const matches = station.directions.filter(
                                 sd => String(sd.lineId) === String(d.lineId) && String(sd.directionId) === String(d.directionId)
                             );
-                            for (const m of matches) {
-                                this.addDirection(s.stopId, d.lineId, d.directionId, m.rbl);
+                            if (matches.length > 0) {
+                                for (const m of matches) {
+                                    this.addDirection(stopId, d.lineId, d.directionId, m.rbl);
+                                }
+                            } else {
+                                station.directions.push({
+                                    lineId: String(d.lineId),
+                                    directionId: String(d.directionId),
+                                    rbl: "",
+                                    lineName: `Linie ${d.lineId}`,
+                                    directionName: `Richtung ${d.directionId} (nicht im Katalog)`,
+                                });
+                                this.addDirection(stopId, d.lineId, d.directionId, "");
                             }
                         }
                     }
@@ -383,7 +412,7 @@
             toConfigStops() {
                 return this.stations.map(s => ({
                     stopId: String(s.id),
-                    directions: (this.directions[s.id] || []).map(d => {
+                    directions: (this.directions[String(s.id)] || []).map(d => {
                         const obj = { lineId: String(d.lineId), directionId: String(d.directionId) };
                         if (d.rbl) obj.rbl = String(d.rbl);
                         return obj;
@@ -412,7 +441,7 @@
                         const cb = tempLine.querySelector("input[type=checkbox]");
                         const lbl = tempLine.querySelector(".direction");
                         const rbl = direction.rbl ? String(direction.rbl) : "";
-                        cb.checked = (this.directions[station.id] || []).some(
+                        cb.checked = (this.directions[String(station.id)] || []).some(
                             x => String(x.lineId) === String(direction.lineId) && String(x.directionId) === String(direction.directionId) && (x.rbl || "") === rbl
                         );
                         cb.addEventListener("change", (e) => {
