@@ -71,8 +71,10 @@ void begin() {
                                  ? rtc.lastSleepUs
                                  : static_cast<int64_t>(WAKE_INTERVAL_US);
         int64_t elapsedUs = now - rtc.lastWakeUs;
+        bool usedFallback = false;
         if (elapsedUs < expectedUs || elapsedUs > 3 * expectedUs) {
             elapsedUs = expectedUs;
+            usedFallback = true;
         }
         for (size_t i = 0; i < rtc.departureCount; i++) {
             rtc.departures[i].remainingUs -= elapsedUs;
@@ -83,11 +85,16 @@ void begin() {
         } else {
             rtc.fetchElapsedUs = INT64_MAX;
         }
-        if (rtc.heartbeatElapsedUs < INT64_MAX - elapsedUs) {
-            rtc.heartbeatElapsedUs += elapsedUs;
+        int64_t heartbeatDeltaUs = elapsedUs;
+        if (usedFallback && rtc.lastAwakeUs > 0) {
+            heartbeatDeltaUs += rtc.lastAwakeUs;
+        }
+        if (rtc.heartbeatElapsedUs < INT64_MAX - heartbeatDeltaUs) {
+            rtc.heartbeatElapsedUs += heartbeatDeltaUs;
         } else {
             rtc.heartbeatElapsedUs = INT64_MAX;
         }
+        rtc.lastAwakeUs = 0;
         if (rtc.estClockUs >= 0) {
             rtc.estClockUs += elapsedUs;
             while (rtc.estClockUs >= DAY_US) {
@@ -317,11 +324,14 @@ uint32_t bootCount() {
 }
 
 void markSleepRequest(uint64_t intervalUs) {
+    int64_t awakeUs = esp_timer_get_time() - rtc.lastWakeUs;
+    int64_t maxAwakeUs = static_cast<int64_t>(SETUP_PORTAL_MAX_MS) * 1000LL;
+    rtc.lastAwakeUs = (awakeUs > 0 && awakeUs <= maxAwakeUs) ? awakeUs : 0;
     rtc.lastSleepUs = static_cast<int64_t>(intervalUs);
 }
 
 [[noreturn]] void sleepDeep(uint64_t intervalUs) {
-    rtc.lastSleepUs = static_cast<int64_t>(intervalUs);
+    markSleepRequest(intervalUs);
     esp_sleep_enable_timer_wakeup(intervalUs);
 
     if (!isReedClosed()) {

@@ -28,6 +28,7 @@ struct RtcState {
     char markedFwVersion[16];
     int64_t lastWakeUs;
     int64_t lastSleepUs;    // last requested deep-sleep interval
+    int64_t lastAwakeUs;    // awake duration of previous wake (for wall-clock heartbeat pacing)
     int64_t estClockUs;     // local clock estimate: us since midnight, -1 = unset
     int16_t estYear;        // local calendar date of estClockUs (0 = unset)
     uint8_t estMonth;
