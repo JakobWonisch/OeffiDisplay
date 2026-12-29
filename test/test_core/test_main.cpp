@@ -658,6 +658,9 @@ void test_uuid_and_url_derivation() {
         deriveConfigApiUrl("https://example.com/oeffi/v1/beacon", uuid).c_str());
     TEST_ASSERT_EQUAL_STRING(
         ("https://beacon.example.com/v1/config?device=" + uuid).c_str(),
+        deriveConfigApiUrl("https://beacon.example.com/v1/beacon/", uuid).c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        ("https://beacon.example.com/v1/config?device=" + uuid).c_str(),
         deriveConfigApiUrl("https://beacon.example.com/", uuid).c_str());
     TEST_ASSERT_EQUAL_STRING("", deriveConfigApiUrl("", uuid).c_str());
     TEST_ASSERT_EQUAL_STRING("", deriveConfigApiUrl("https://beacon.example.com/v1/beacon", "bad").c_str());

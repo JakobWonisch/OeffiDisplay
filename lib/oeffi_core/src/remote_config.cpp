@@ -225,15 +225,14 @@ std::string deriveConfigApiUrl(const std::string& beaconUrl,
         return "";
     }
     std::string base = beaconUrl;
+    while (!base.empty() && base.back() == '/') {
+        base.pop_back();
+    }
     // Strip trailing "/v1/beacon" if present; otherwise preserve any base path prefix.
     const std::string suffix = "/v1/beacon";
     if (base.size() >= suffix.size() &&
         base.compare(base.size() - suffix.size(), suffix.size(), suffix) == 0) {
         base.erase(base.size() - suffix.size());
-    } else {
-        while (!base.empty() && base.back() == '/') {
-            base.pop_back();
-        }
     }
     return base + "/v1/config?device=" + deviceUuid;
 }
