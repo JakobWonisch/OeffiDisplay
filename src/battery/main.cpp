@@ -170,8 +170,13 @@ bool fetchAndCache() {
 }
 
 void maybeSendHeartbeat() {
-    if (battery_power::isHeartbeatDue() && heartbeat::send()) {
+    if (!heartbeat::isConfigured() || !battery_power::isHeartbeatDue()) {
+        return;
+    }
+    if (heartbeat::send()) {
         battery_power::noteHeartbeatSent();
+    } else {
+        battery_power::noteHeartbeatFailure();
     }
 }
 
@@ -349,10 +354,12 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
         FINE_REFRESH_THRESHOLD_MIN);
     uint64_t fetchIntervalUs =
         static_cast<uint64_t>(refreshIntervalSec) * 1000000ULL;
+    bool heartbeatDue =
+        heartbeat::isConfigured() && battery_power::isHeartbeatDue();
     if (!alreadyFetched &&
         (wifiConnected || forceFetch || theft::isStolenMode() ||
          (haveCreds && (quietActive || battery_power::isFetchDue(fetchIntervalUs) ||
-                        battery_power::isHeartbeatDue())))) {
+                        heartbeatDue)))) {
         battery_power::noteFetchAttempt();
         bool connected =
             wifiConnected || battery_power::connectWifi(wifiSsid, wifiPass);
@@ -410,7 +417,7 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
         quietActive
             ? static_cast<uint64_t>(quiet.intervalMin) * 60ULL * 1000000ULL
             : (hadDepartures ? WAKE_INTERVAL_US : IDLE_WAKE_INTERVAL_US);
-    if (haveCreds && !theft::isStolenMode()) {
+    if (haveCreds && !theft::isStolenMode() && heartbeat::isConfigured()) {
         uint64_t hbRem = battery_power::heartbeatRemainingUs();
         if (hbRem > 0 && hbRem < sleepUs) {
             sleepUs = hbRem < WAKE_INTERVAL_US ? WAKE_INTERVAL_US : hbRem;

@@ -102,6 +102,8 @@ static constexpr uint32_t STOLEN_BEACON_TIMEOUT_MS = 10000;
 // (".../v1/beacon" -> ".../v1/heartbeat") and shares THEFT_BEACON_TOKEN.
 static constexpr uint64_t HEARTBEAT_INTERVAL_US =
     60ULL * 60ULL * 1000ULL * 1000ULL;  // 1 h
+static constexpr uint64_t HEARTBEAT_RETRY_US =
+    5ULL * 60ULL * 1000ULL * 1000ULL;   // 5 min backoff after a failed send
 static constexpr uint32_t HEARTBEAT_TIMEOUT_MS = 5000;
 #ifndef HEARTBEAT_URL
 #define HEARTBEAT_URL ""

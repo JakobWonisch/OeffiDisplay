@@ -298,6 +298,12 @@ void noteHeartbeatSent() {
     rtc.heartbeatElapsedUs = 0;
 }
 
+void noteHeartbeatFailure() {
+    int64_t interval = static_cast<int64_t>(HEARTBEAT_INTERVAL_US);
+    int64_t retry = static_cast<int64_t>(HEARTBEAT_RETRY_US);
+    rtc.heartbeatElapsedUs = interval > retry ? interval - retry : 0;
+}
+
 uint64_t heartbeatRemainingUs() {
     int64_t interval = static_cast<int64_t>(HEARTBEAT_INTERVAL_US);
     if (rtc.heartbeatElapsedUs >= interval) {

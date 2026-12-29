@@ -10,14 +10,26 @@
 #include "oeffi_types.h"
 
 namespace heartbeat {
+namespace {
+
+std::string resolveUrl() {
+    return strlen(HEARTBEAT_URL) > 0
+               ? std::string(HEARTBEAT_URL)
+               : oeffi::deriveHeartbeatUrl(THEFT_BEACON_URL);
+}
+
+}  // namespace
+
+bool isConfigured() {
+    std::string url = resolveUrl();
+    return !url.empty() && url.find("://beacon.example.com") == std::string::npos;
+}
 
 bool send() {
-    std::string url = strlen(HEARTBEAT_URL) > 0
-                          ? std::string(HEARTBEAT_URL)
-                          : oeffi::deriveHeartbeatUrl(THEFT_BEACON_URL);
-    if (url.empty()) {
+    if (!isConfigured()) {
         return false;
     }
+    std::string url = resolveUrl();
 
     WiFiClientSecure client;
     client.setInsecure();

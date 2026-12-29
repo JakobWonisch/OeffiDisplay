@@ -111,6 +111,7 @@ void noteFullRefresh();
 // successful heartbeat. heartbeatRemainingUs() returns 0 when due.
 bool isHeartbeatDue();
 void noteHeartbeatSent();
+void noteHeartbeatFailure();
 uint64_t heartbeatRemainingUs();
 
 // RTC wake counter (bumped in begin(), survives deep sleep).
