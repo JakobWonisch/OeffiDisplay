@@ -593,21 +593,19 @@
             }
         }
 
-        function currentConfigSnapshot() {
-            const qt = (selectedDevice && selectedDevice.config && selectedDevice.config.quietTime) || {
-                startMin: 60, endMin: 300, intervalMin: 15
-            };
+        function baseConfig() {
+            const cfg = (selectedDevice && selectedDevice.config) || {};
             return {
-                stops: stationsUI.toConfigStops(),
-                displayMode: document.getElementById("displayMode").value,
-                displayRotation: parseInt(document.getElementById("displayRotation").value, 10) || 0,
-                quietTime: {
-                    startMin: hmToMin(document.getElementById("quietStart").value, qt.startMin),
-                    endMin: hmToMin(document.getElementById("quietEnd").value, qt.endMin),
-                    intervalMin: parseInt(document.getElementById("quietInterval").value, 10) || 15,
-                },
-                fineRefreshSec: parseInt(document.getElementById("fineRefreshInterval").value, 10) || 30,
+                stops: cfg.stops || [],
+                displayMode: cfg.displayMode || "two_lines",
+                displayRotation: cfg.displayRotation ?? 0,
+                quietTime: cfg.quietTime || { startMin: 60, endMin: 300, intervalMin: 15 },
+                fineRefreshSec: cfg.fineRefreshSec ?? 30,
             };
+        }
+
+        function patchedConfig(patch) {
+            return { ...baseConfig(), ...patch };
         }
 
         window.addEventListener("load", async () => {
@@ -641,16 +639,36 @@
                 saveCurrentDevice({ name: document.getElementById("deviceName").value }, "name-status");
             });
             document.getElementById("save-stations").addEventListener("click", () => {
-                saveCurrentDevice({ config: currentConfigSnapshot() }, "stations-status");
+                saveCurrentDevice({
+                    config: patchedConfig({ stops: stationsUI.toConfigStops() }),
+                }, "stations-status");
             });
             document.getElementById("save-display").addEventListener("click", () => {
-                saveCurrentDevice({ config: currentConfigSnapshot() }, "display-status");
+                saveCurrentDevice({
+                    config: patchedConfig({
+                        displayMode: document.getElementById("displayMode").value,
+                        displayRotation: parseInt(document.getElementById("displayRotation").value, 10) || 0,
+                    }),
+                }, "display-status");
             });
             document.getElementById("save-quiet").addEventListener("click", () => {
-                saveCurrentDevice({ config: currentConfigSnapshot() }, "quiet-status");
+                const qt = baseConfig().quietTime;
+                saveCurrentDevice({
+                    config: patchedConfig({
+                        quietTime: {
+                            startMin: hmToMin(document.getElementById("quietStart").value, qt.startMin),
+                            endMin: hmToMin(document.getElementById("quietEnd").value, qt.endMin),
+                            intervalMin: parseInt(document.getElementById("quietInterval").value, 10) || 15,
+                        },
+                    }),
+                }, "quiet-status");
             });
             document.getElementById("save-refresh").addEventListener("click", () => {
-                saveCurrentDevice({ config: currentConfigSnapshot() }, "refresh-status");
+                saveCurrentDevice({
+                    config: patchedConfig({
+                        fineRefreshSec: parseInt(document.getElementById("fineRefreshInterval").value, 10) || 30,
+                    }),
+                }, "refresh-status");
             });
             document.getElementById("delete-device").addEventListener("click", async () => {
                 if (!selectedDevice) return;
