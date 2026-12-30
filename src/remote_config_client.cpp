@@ -123,7 +123,18 @@ bool putLocalConfig(const std::string& url,
     return true;
 }
 
+bool isValidConfigUrl(const std::string& url) {
+    return !url.empty() &&
+           url.find("://homebase.example.com") == std::string::npos;
+}
+
 }  // namespace
+
+bool isConfigured() {
+    std::string url =
+        oeffi::deriveConfigApiUrl(HOMEBASE_URL, "00000000-0000-0000-0000-000000000000");
+    return isValidConfigUrl(url);
+}
 
 SyncResult sync(bool* outConfigApplied) {
     if (outConfigApplied != nullptr) {
@@ -136,8 +147,7 @@ SyncResult sync(bool* outConfigApplied) {
     std::string uuid = persistence::loadOrCreateDeviceUuid();
     std::string secret = persistence::loadOrCreateDeviceSecret();
     std::string url = oeffi::deriveConfigApiUrl(HOMEBASE_URL, uuid);
-    if (url.empty() ||
-        url.find("://homebase.example.com") != std::string::npos) {
+    if (!isValidConfigUrl(url)) {
         Serial.println("[config] No valid config API URL");
         return SyncResult::Disabled;
     }
@@ -201,8 +211,7 @@ PushResult pushLocalConfig() {
     std::string uuid = persistence::loadOrCreateDeviceUuid();
     std::string secret = persistence::loadOrCreateDeviceSecret();
     std::string url = oeffi::deriveConfigApiUrl(HOMEBASE_URL, uuid);
-    if (url.empty() ||
-        url.find("://homebase.example.com") != std::string::npos) {
+    if (!isValidConfigUrl(url)) {
         res.message = "Kein Server konfiguriert";
         return res;
     }

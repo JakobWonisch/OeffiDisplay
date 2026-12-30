@@ -49,6 +49,10 @@ bool runSetupPortal() {
         []() { battery_power::resetConfigRetry(); },
         []() -> remote_config_client::PushResult {
             remote_config_client::PushResult r;
+            if (!remote_config_client::isConfigured()) {
+                r.message = "Kein Server konfiguriert";
+                return r;
+            }
             String ssid, pass;
             if (!persistence::loadWifiCredentials(ssid, pass)) {
                 r.message = "Kein WLAN gespeichert";

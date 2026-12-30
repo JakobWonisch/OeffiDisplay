@@ -26,6 +26,9 @@ struct PushResult {
 // was saved locally.
 SyncResult sync(bool* outConfigApplied = nullptr);
 
+// Returns true when HOMEBASE_URL is configured to a non-placeholder server.
+bool isConfigured();
+
 // Immediately pushes the current local configuration to the remote server.
 // Clears the local dirty flag once the server echoes the matching config.
 PushResult pushLocalConfig();

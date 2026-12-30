@@ -149,6 +149,11 @@ void setup() {
         lastRealtimeMs = 0;
     },
     []() -> remote_config_client::PushResult {
+        if (!remote_config_client::isConfigured()) {
+            remote_config_client::PushResult r;
+            r.message = "Kein Server konfiguriert";
+            return r;
+        }
         if (!networking::isWifiConnected()) {
             remote_config_client::PushResult r;
             String ssid, pass;
