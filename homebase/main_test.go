@@ -429,3 +429,286 @@ func TestTheftBeaconSQLiteTimeline(t *testing.T) {
 		t.Fatalf("unexpected NDJSON timeline: %s", string(raw))
 	}
 }
+
+func TestAdminNtfyTestEndpoint(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	srv := newTestServer(t, "adminpw", &now)
+	h := srv.routes()
+
+	// Helper to log in and get session cookie.
+	form := url.Values{"password": {"adminpw"}}.Encode()
+	loginReq := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(form))
+	loginReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginRec := httptest.NewRecorder()
+	h.ServeHTTP(loginRec, loginReq)
+	if loginRec.Code != http.StatusSeeOther {
+		t.Fatalf("expected 303 on login, got %d", loginRec.Code)
+	}
+	cookie := loginRec.Result().Cookies()[0]
+
+	// Unauthenticated request rejected with 401.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/admin/api/ntfy/test", strings.NewReader(`{"type":"battery"}`)))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauthenticated, got %d", rec.Code)
+	}
+
+	// Unconfigured NTFY_URL returns 400.
+	req := httptest.NewRequest(http.MethodPost, "/admin/api/ntfy/test", strings.NewReader(`{"type":"battery"}`))
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when NTFY_URL unset, got %d", rec.Code)
+	}
+
+	type captured struct {
+		title    string
+		priority string
+		tags     string
+		auth     string
+		body     string
+	}
+	var mu sync.Mutex
+	var got []captured
+	upstreamStatus := http.StatusOK
+	ntfySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		got = append(got, captured{
+			title:    r.Header.Get("Title"),
+			priority: r.Header.Get("Priority"),
+			tags:     r.Header.Get("Tags"),
+			auth:     r.Header.Get("Authorization"),
+			body:     string(b),
+		})
+		status := upstreamStatus
+		mu.Unlock()
+		w.WriteHeader(status)
+	}))
+	defer ntfySrv.Close()
+
+	srv.ntfyCfg.URL = ntfySrv.URL + "/oeffi"
+	srv.ntfyCfg.Token = "tok123"
+	srv.ntfyCfg.HTTPClient = ntfySrv.Client()
+
+	// Unknown notification type returns 400.
+	req = httptest.NewRequest(http.MethodPost, "/admin/api/ntfy/test", strings.NewReader(`{"type":"unknown"}`))
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unknown type, got %d", rec.Code)
+	}
+
+	// Valid notification types: battery, theft, test.
+	cases := []struct {
+		kind     string
+		wantPrio string
+		wantTags string
+	}{
+		{"battery", "high", "warning,battery"},
+		{"theft", "urgent", "rotating_light,warning"},
+		{"test", "default", "white_check_mark"},
+	}
+	for _, tc := range cases {
+		req = httptest.NewRequest(http.MethodPost, "/admin/api/ntfy/test", strings.NewReader(`{"type":"`+tc.kind+`"}`))
+		req.AddCookie(cookie)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("type %s: expected 200, got %d (%s)", tc.kind, rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			OK    bool   `json:"ok"`
+			Type  string `json:"type"`
+			Title string `json:"title"`
+		}
+		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+			t.Fatalf("type %s: decode response: %v", tc.kind, err)
+		}
+		if !resp.OK || resp.Type != tc.kind || !strings.HasPrefix(resp.Title, "[TEST]") {
+			t.Fatalf("type %s: unexpected response %+v", tc.kind, resp)
+		}
+	}
+
+	mu.Lock()
+	if len(got) != 3 {
+		mu.Unlock()
+		t.Fatalf("expected 3 ntfy requests, got %d", len(got))
+	}
+	for i, tc := range cases {
+		if got[i].priority != tc.wantPrio || got[i].tags != tc.wantTags || got[i].auth != "Bearer tok123" {
+			mu.Unlock()
+			t.Fatalf("case %s: unexpected ntfy request %+v", tc.kind, got[i])
+		}
+	}
+	upstreamStatus = http.StatusInternalServerError
+	mu.Unlock()
+
+	// Upstream ntfy failure returns 502.
+	req = httptest.NewRequest(http.MethodPost, "/admin/api/ntfy/test", strings.NewReader(`{"type":"test"}`))
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 on ntfy upstream error, got %d", rec.Code)
+	}
+
+	// Upstream 301 redirect must not be followed as a GET (returns 502),
+	// whereas a 308 redirect preserving POST should succeed.
+	var permGotMethod, permGotBody string
+	redirSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/old301":
+			http.Redirect(w, r, "/dest", http.StatusMovedPermanently)
+		case "/old308":
+			http.Redirect(w, r, "/dest", http.StatusPermanentRedirect)
+		case "/dest":
+			b, _ := io.ReadAll(r.Body)
+			permGotMethod = r.Method
+			permGotBody = string(b)
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer redirSrv.Close()
+
+	srv.ntfyCfg.URL = redirSrv.URL + "/old301"
+	srv.ntfyCfg.HTTPClient = redirSrv.Client()
+	req = httptest.NewRequest(http.MethodPost, "/admin/api/ntfy/test", strings.NewReader(`{"type":"test"}`))
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 on ntfy 301 redirect, got %d", rec.Code)
+	}
+
+	srv.ntfyCfg.URL = redirSrv.URL + "/old308"
+	req = httptest.NewRequest(http.MethodPost, "/admin/api/ntfy/test", strings.NewReader(`{"type":"test"}`))
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on ntfy 308 redirect, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	if permGotMethod != http.MethodPost || permGotBody == "" {
+		t.Fatalf("expected POST with body after 308, got method=%q body=%q", permGotMethod, permGotBody)
+	}
+}
+
+func TestTheftBeaconAutomaticNtfyAlert(t *testing.T) {
+	now := time.Date(2026, 12, 30, 18, 0, 0, 0, time.UTC)
+	srv := newTestServer(t, "", &now)
+	srv.theftAlertCooldown = 10 * time.Minute
+
+	type alert struct {
+		title    string
+		priority string
+		tags     string
+		body     string
+	}
+	alerts := make(chan alert, 8)
+	var mu sync.Mutex
+	upstreamStatus := http.StatusOK
+	ntfySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		st := upstreamStatus
+		mu.Unlock()
+		alerts <- alert{
+			title:    r.Header.Get("Title"),
+			priority: r.Header.Get("Priority"),
+			tags:     r.Header.Get("Tags"),
+			body:     string(b),
+		}
+		w.WriteHeader(st)
+	}))
+	defer ntfySrv.Close()
+
+	srv.ntfyCfg.URL = ntfySrv.URL + "/oeffi"
+	srv.ntfyCfg.HTTPClient = ntfySrv.Client()
+	h := srv.routes()
+
+	postBeacon := func(ip string, wifis string) {
+		t.Helper()
+		body := `{"device":"aa:bb:cc:dd:ee:ff","wifis":[` + wifis + `]}`
+		req := httptest.NewRequest(http.MethodPost, "/v1/beacon", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+srv.homebaseToken)
+		req.Header.Set("X-Forwarded-For", ip)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("expected 204, got %d", rec.Code)
+		}
+	}
+
+	waitAlert := func() alert {
+		t.Helper()
+		select {
+		case a := <-alerts:
+			return a
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for theft ntfy alert")
+			return alert{}
+		}
+	}
+
+	// 1. First beacon triggers an urgent alert immediately.
+	postBeacon("198.51.100.10", `{"ssid":"Cafe","bssid":"11:22:33:44:55:66","rssi":-50,"ch":6}`)
+	a := waitAlert()
+	if a.title != "Öffi Display Diebstahl-Alarm" || a.priority != "urgent" || a.tags != "rotating_light,warning" {
+		t.Fatalf("unexpected alert headers: %+v", a)
+	}
+	if !strings.Contains(a.body, "aa:bb:cc:dd:ee:ff") || !strings.Contains(a.body, "198.51.100.10") || !strings.Contains(a.body, "1 Wi-Fi") {
+		t.Fatalf("unexpected alert body: %q", a.body)
+	}
+
+	// 2. Repeat beacon within cooldown from the same IP is suppressed.
+	now = now.Add(2 * time.Minute)
+	postBeacon("198.51.100.10", `{"ssid":"Cafe","bssid":"11:22:33:44:55:66","rssi":-50,"ch":6}`)
+	select {
+	case extra := <-alerts:
+		t.Fatalf("expected cooldown suppression, got alert: %+v", extra)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// 3. Beacon from a new IP bypasses cooldown and alerts immediately.
+	now = now.Add(1 * time.Minute)
+	postBeacon("198.51.100.20", `{"ssid":"A","bssid":"aa","rssi":-40,"ch":1},{"ssid":"B","bssid":"bb","rssi":-60,"ch":11}`)
+	a = waitAlert()
+	if !strings.Contains(a.body, "198.51.100.20") || !strings.Contains(a.body, "2 Wi-Fi") {
+		t.Fatalf("unexpected new-IP alert body: %q", a.body)
+	}
+
+	// 3b. Returning to the earlier IP within its cooldown is still suppressed.
+	now = now.Add(1 * time.Minute)
+	postBeacon("198.51.100.10", `{"ssid":"Cafe","bssid":"11:22:33:44:55:66","rssi":-50,"ch":6}`)
+	select {
+	case extra := <-alerts:
+		t.Fatalf("expected cooldown suppression on return to first IP, got alert: %+v", extra)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// 4. After cooldown elapses, same IP alerts again; upstream failure still
+	// returns 204 and clears cooldown so the next beacon retries.
+	mu.Lock()
+	upstreamStatus = http.StatusInternalServerError
+	mu.Unlock()
+	now = now.Add(11 * time.Minute)
+	postBeacon("198.51.100.20", `{"ssid":"A","bssid":"aa","rssi":-40,"ch":1}`)
+	_ = waitAlert()
+	// Give the goroutine a moment to revert cooldown state on 500.
+	time.Sleep(50 * time.Millisecond)
+
+	mu.Lock()
+	upstreamStatus = http.StatusOK
+	mu.Unlock()
+	now = now.Add(1 * time.Minute)
+	postBeacon("198.51.100.20", `{"ssid":"A","bssid":"aa","rssi":-40,"ch":1}`)
+	a = waitAlert()
+	if !strings.Contains(a.body, "198.51.100.20") {
+		t.Fatalf("expected retry alert after failed ntfy, got %+v", a)
+	}
+}

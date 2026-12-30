@@ -260,6 +260,19 @@
         </div>
 
         <div class="section">
+            <h2>Benachrichtigungen (ntfy)</h2>
+            <p id="ntfy-status-meta" class="hb-meta">Lade Status...</p>
+            <label for="ntfy-test-type">Benachrichtigungstyp:</label>
+            <select id="ntfy-test-type">
+                <option value="battery">Akku / Heartbeat überfällig</option>
+                <option value="theft">Diebstahl-Beacon</option>
+                <option value="test">Allgemeiner Test</option>
+            </select>
+            <button type="button" class="update" style="margin-top:0;" id="send-ntfy-test" disabled>Test-Benachrichtigung senden</button>
+            <p id="ntfy-test-status" class="status-msg"></p>
+        </div>
+
+        <div class="section">
             <h2>Geräte (Remote-Konfiguration)</h2>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;">
                 <p id="devices-summary">Lade Geräte...</p>
@@ -721,6 +734,16 @@
             document.getElementById("hb-meta").textContent =
                 `Schwellwert: ${threshMin} Min (${intMin} Min + ${graceMin} Min Toleranz) · ntfy: ${data.ntfyEnabled ? "aktiv" : "nicht konfiguriert"}`;
 
+            const ntfyMetaEl = document.getElementById("ntfy-status-meta");
+            const ntfyBtn = document.getElementById("send-ntfy-test");
+            if (data.ntfyEnabled) {
+                ntfyMetaEl.textContent = "ntfy ist konfiguriert. Wähle einen Typ, um eine Test-Benachrichtigung zu senden.";
+                ntfyBtn.disabled = false;
+            } else {
+                ntfyMetaEl.textContent = "ntfy ist nicht konfiguriert (NTFY_URL in .env setzen).";
+                ntfyBtn.disabled = true;
+            }
+
             const tbody = document.getElementById("hb-rows");
             tbody.innerHTML = "";
             const pings = data.pings || [];
@@ -781,6 +804,33 @@
             }
 
             document.getElementById("refresh-heartbeats").addEventListener("click", () => loadHeartbeats());
+            document.getElementById("send-ntfy-test").addEventListener("click", async () => {
+                const btn = document.getElementById("send-ntfy-test");
+                const typeEl = document.getElementById("ntfy-test-type");
+                btn.disabled = true;
+                setStatus("ntfy-test-status", "Sende Test-Benachrichtigung...");
+                try {
+                    const resp = await fetch("/admin/api/ntfy/test", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ type: typeEl.value }),
+                    });
+                    if (resp.status === 401) {
+                        window.location.href = "/admin";
+                        return;
+                    }
+                    const data = await resp.json().catch(() => ({}));
+                    if (!resp.ok) {
+                        setStatus("ntfy-test-status", data.error || `Fehler (${resp.status})`, true);
+                        return;
+                    }
+                    setStatus("ntfy-test-status", `Gesendet: ${data.title || typeEl.value}`);
+                } catch (e) {
+                    setStatus("ntfy-test-status", "Netzwerkfehler", true);
+                } finally {
+                    btn.disabled = false;
+                }
+            });
             document.getElementById("refresh-devices").addEventListener("click", () => loadDevices());
             document.getElementById("save-name").addEventListener("click", () => {
                 saveCurrentDevice({ name: document.getElementById("deviceName").value }, "name-status");

@@ -20,6 +20,8 @@
 //   NTFY_TOKEN           optional ntfy Bearer token (overrides Basic auth)
 //   HEARTBEAT_INTERVAL   expected heartbeat interval     (default "60m")
 //   HEARTBEAT_GRACE      overdue grace period            (default "10m")
+//   THEFT_ALERT_COOLDOWN min interval between repeat theft alerts per device
+//                        from the same IP                (default "10m")
 package main
 
 import (
@@ -48,17 +50,25 @@ const maxBodyBytes = 64 * 1024
 
 var deviceRe = regexp.MustCompile(`^[0-9a-fA-F:-]{1,32}$`)
 
+type theftAlertKey struct {
+	device     string
+	remoteAddr string
+}
+
 type server struct {
-	dataDir       string
-	homebaseToken string
-	adminPassHash []byte
-	sessionSecret []byte
-	store         *HeartbeatStore
-	ntfyCfg       NtfyConfig
-	filesMu       sync.Mutex // serializes beacon JSONL appends
-	configsMu     sync.Mutex // serializes remote config JSON reads/writes
-	loginSem      chan struct{}
-	now           func() time.Time
+	dataDir            string
+	homebaseToken      string
+	adminPassHash      []byte
+	sessionSecret      []byte
+	store              *HeartbeatStore
+	ntfyCfg            NtfyConfig
+	theftAlertCooldown time.Duration
+	theftAlertMu       sync.Mutex
+	lastTheftAlert     map[theftAlertKey]time.Time
+	filesMu            sync.Mutex // serializes beacon JSONL appends
+	configsMu          sync.Mutex // serializes remote config JSON reads/writes
+	loginSem           chan struct{}
+	now                func() time.Time
 }
 
 func envOr(key, fallback string) string {
@@ -140,9 +150,59 @@ func (s *server) handleBeacon(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("beacon from %s via %s: %d wifis", device, ip, len(wifiCount))
+	s.maybeNotifyTheftBeacon(ts, device, ip, len(wifiCount))
 	// 204 is load-bearing: the device treats exactly 204 as "delivered";
 	// captive portals answering 200 must not count.
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) maybeNotifyTheftBeacon(ts time.Time, device, ip string, wifiCount int) {
+	if s.ntfyCfg.URL == "" {
+		return
+	}
+	cooldown := s.theftAlertCooldown
+	if cooldown <= 0 {
+		cooldown = 10 * time.Minute
+	}
+
+	key := theftAlertKey{device: device, remoteAddr: ip}
+
+	s.theftAlertMu.Lock()
+	if s.lastTheftAlert == nil {
+		s.lastTheftAlert = make(map[theftAlertKey]time.Time)
+	}
+	for k, sentAt := range s.lastTheftAlert {
+		if ts.Sub(sentAt) >= cooldown {
+			delete(s.lastTheftAlert, k)
+		}
+	}
+	prev, hadPrev := s.lastTheftAlert[key]
+	if hadPrev && ts.Sub(prev) < cooldown {
+		s.theftAlertMu.Unlock()
+		return
+	}
+	s.lastTheftAlert[key] = ts
+	s.theftAlertMu.Unlock()
+
+	cfg := s.ntfyCfg
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := sendTheftBeaconNotification(ctx, cfg, device, ip, wifiCount, ts); err != nil {
+			log.Printf("theft beacon ntfy error for %s: %v", device, err)
+			s.theftAlertMu.Lock()
+			if s.lastTheftAlert[key].Equal(ts) {
+				if hadPrev {
+					s.lastTheftAlert[key] = prev
+				} else {
+					delete(s.lastTheftAlert, key)
+				}
+			}
+			s.theftAlertMu.Unlock()
+			return
+		}
+		log.Printf("sent theft beacon ntfy alert for %s via %s to %s", device, ip, cfg.URL)
+	}()
 }
 
 // handleHeartbeat records a lightweight liveness ping from the battery variant.
@@ -252,6 +312,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/admin/login", s.handleAdminLogin)
 	mux.HandleFunc("/admin/logout", s.handleAdminLogout)
 	mux.HandleFunc("/admin/api/heartbeats", s.handleAdminHeartbeats)
+	mux.HandleFunc("/admin/api/ntfy/test", s.handleAdminNtfyTest)
 	mux.HandleFunc("/admin/api/stops", s.handleAdminStops)
 	mux.HandleFunc("/admin/api/devices", s.handleAdminDevices)
 	mux.HandleFunc("/admin/api/devices/", s.handleAdminDeviceByID)
@@ -316,14 +377,15 @@ func main() {
 	}
 
 	srv := &server{
-		dataDir:       dataDir,
-		homebaseToken: homebaseToken,
-		adminPassHash: passHash,
-		sessionSecret: initSessionSecret(os.Getenv("SESSION_SECRET"), passHash),
-		store:         store,
-		ntfyCfg:       ntfyCfg,
-		loginSem:      make(chan struct{}, 2),
-		now:           time.Now,
+		dataDir:            dataDir,
+		homebaseToken:      homebaseToken,
+		adminPassHash:      passHash,
+		sessionSecret:      initSessionSecret(os.Getenv("SESSION_SECRET"), passHash),
+		store:              store,
+		ntfyCfg:            ntfyCfg,
+		theftAlertCooldown: parseDurationEnv("THEFT_ALERT_COOLDOWN", 10*time.Minute),
+		loginSem:           make(chan struct{}, 2),
+		now:                time.Now,
 	}
 
 	startOverdueMonitor(context.Background(), store, ntfyCfg, time.Minute)

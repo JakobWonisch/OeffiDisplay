@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -292,6 +294,65 @@ func (s *server) handleAdminHeartbeats(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(struct {
+		Error string `json:"error"`
+	}{Error: msg})
+}
+
+func (s *server) handleAdminNtfyTest(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdminAPI(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.ntfyCfg.URL == "" {
+		writeJSONError(w, http.StatusBadRequest, "NTFY_URL ist nicht konfiguriert")
+		return
+	}
+
+	var req struct {
+		Type string `json:"type"`
+	}
+	if r.Body != nil {
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			writeJSONError(w, http.StatusBadRequest, "ungültiges JSON")
+			return
+		}
+	}
+
+	kind, title, body, priority, tags, ok := buildTestNtfyNotification(req.Type, s.now().UTC())
+	if !ok {
+		writeJSONError(w, http.StatusBadRequest, "unbekannter Benachrichtigungstyp")
+		return
+	}
+
+	if err := sendNtfyMessage(r.Context(), s.ntfyCfg, title, body, priority, tags); err != nil {
+		log.Printf("admin ntfy test (%s) failed: %v", kind, err)
+		writeJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+
+	log.Printf("sent admin test ntfy notification (%s) to %s", kind, s.ntfyCfg.URL)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(struct {
+		OK    bool   `json:"ok"`
+		Type  string `json:"type"`
+		Title string `json:"title"`
+	}{
+		OK:    true,
+		Type:  kind,
+		Title: title,
+	})
 }
 
 func formatAge(d time.Duration) string {

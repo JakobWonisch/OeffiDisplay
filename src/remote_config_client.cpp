@@ -4,6 +4,7 @@
 #include <HTTPClient.h>
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
+#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -81,7 +82,11 @@ oeffi::ServerConfigFetchStatus getServerConfig(const std::string& url,
 bool putLocalConfig(const std::string& url,
                     const std::string& secret,
                     const oeffi::RemoteConfig& localCfg,
-                    oeffi::RemoteConfig* outEchoedCfg = nullptr) {
+                    oeffi::RemoteConfig* outEchoedCfg = nullptr,
+                    int* outHttpCode = nullptr) {
+    if (outHttpCode != nullptr) {
+        *outHttpCode = 0;
+    }
     WiFiClient plainClient;
     WiFiClientSecure tlsClient;
     HTTPClient http;
@@ -94,6 +99,9 @@ bool putLocalConfig(const std::string& url,
     std::string payload = oeffi::remoteConfigToJson(localCfg);
     int code = http.PUT(reinterpret_cast<uint8_t*>(const_cast<char*>(payload.data())),
                         payload.size());
+    if (outHttpCode != nullptr) {
+        *outHttpCode = code;
+    }
     Serial.printf("[config] PUT -> %d\n", code);
     if (code != HTTP_CODE_OK) {
         http.end();
@@ -115,7 +123,18 @@ bool putLocalConfig(const std::string& url,
     return true;
 }
 
+bool isValidConfigUrl(const std::string& url) {
+    return !url.empty() &&
+           url.find("://homebase.example.com") == std::string::npos;
+}
+
 }  // namespace
+
+bool isConfigured() {
+    std::string url =
+        oeffi::deriveConfigApiUrl(HOMEBASE_URL, "00000000-0000-0000-0000-000000000000");
+    return isValidConfigUrl(url);
+}
 
 SyncResult sync(bool* outConfigApplied) {
     if (outConfigApplied != nullptr) {
@@ -128,8 +147,7 @@ SyncResult sync(bool* outConfigApplied) {
     std::string uuid = persistence::loadOrCreateDeviceUuid();
     std::string secret = persistence::loadOrCreateDeviceSecret();
     std::string url = oeffi::deriveConfigApiUrl(HOMEBASE_URL, uuid);
-    if (url.empty() ||
-        url.find("://homebase.example.com") != std::string::npos) {
+    if (!isValidConfigUrl(url)) {
         Serial.println("[config] No valid config API URL");
         return SyncResult::Disabled;
     }
@@ -186,6 +204,41 @@ SyncResult sync(bool* outConfigApplied) {
                        : SyncResult::Error;
     }
     return SyncResult::Error;
+}
+
+PushResult pushLocalConfig() {
+    PushResult res;
+    std::string uuid = persistence::loadOrCreateDeviceUuid();
+    std::string secret = persistence::loadOrCreateDeviceSecret();
+    std::string url = oeffi::deriveConfigApiUrl(HOMEBASE_URL, uuid);
+    if (!isValidConfigUrl(url)) {
+        res.message = "Kein Server konfiguriert";
+        return res;
+    }
+
+    oeffi::RemoteConfig localCfg = persistence::loadRemoteConfig();
+    oeffi::RemoteConfig echoed;
+    int httpCode = 0;
+    if (!putLocalConfig(url, secret, localCfg, &echoed, &httpCode)) {
+        if (httpCode > 0) {
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "Senden fehlgeschlagen (HTTP %d)", httpCode);
+            res.message = buf;
+        } else {
+            res.message = "Server nicht erreichbar";
+        }
+        return res;
+    }
+    if (!(echoed == localCfg)) {
+        res.message = "Server-Antwort stimmt nicht überein";
+        return res;
+    }
+
+    persistence::setConfigDirty(false);
+    Serial.println("[config] Manual push of local config confirmed by server");
+    res.ok = true;
+    res.message = "Konfiguration an Server gesendet";
+    return res;
 }
 
 }  // namespace remote_config_client

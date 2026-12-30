@@ -46,7 +46,29 @@ bool runSetupPortal() {
             display.setRotation(rot);
             lastDrawMs = 0;
         },
-        []() { battery_power::resetConfigRetry(); });
+        []() { battery_power::resetConfigRetry(); },
+        []() -> remote_config_client::PushResult {
+            remote_config_client::PushResult r;
+            if (!remote_config_client::isConfigured()) {
+                r.message = "Kein Server konfiguriert";
+                return r;
+            }
+            String ssid, pass;
+            if (!persistence::loadWifiCredentials(ssid, pass)) {
+                r.message = "Kein WLAN gespeichert";
+                return r;
+            }
+            if (!persistence::loadRemoteSyncEnabled()) {
+                r.message = "Nicht mit WLAN verbunden – Remote-Sync aktivieren oder über WLAN senden";
+                return r;
+            }
+            persistence::setConfigDirty(true);
+            battery_power::resetConfigRetry();
+            r.ok = true;
+            r.queued = true;
+            r.message = "Nicht mit WLAN verbunden – wird bei nächster WLAN-Verbindung gesendet";
+            return r;
+        });
     display.showWifiSetup(AP_UPTIME_AFTER_BOOT_MS / 1000, false);
 
     uint32_t start = millis();
@@ -105,7 +127,18 @@ void runLanSetupPortal() {
             lastDrawMs = 0;
             drewKeepOpen = false;
         },
-        []() { battery_power::resetConfigRetry(); });
+        []() { battery_power::resetConfigRetry(); },
+        []() -> remote_config_client::PushResult {
+            auto res = remote_config_client::pushLocalConfig();
+            if (res.ok) {
+                battery_power::resetConfigRetry();
+                int dayKey = oeffi_clock::localDayKey();
+                if (dayKey >= 0) {
+                    battery_power::noteConfigSync(dayKey);
+                }
+            }
+            return res;
+        });
     display.showLanSetup(ipStr.c_str(), AP_UPTIME_AFTER_BOOT_MS / 1000, false);
 
     uint32_t start = millis();

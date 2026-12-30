@@ -29,10 +29,12 @@ int parseHm(const String& hm, int fallback) {
 
 void AdminServer::begin(OtaTriggerCallback onOtaCheck,
                         RotationChangeCallback onRotationChange,
-                        ConfigChangeCallback onConfigChange) {
+                        ConfigChangeCallback onConfigChange,
+                        RemotePushCallback onRemotePush) {
     onOtaCheck_ = std::move(onOtaCheck);
     onRotationChange_ = std::move(onRotationChange);
     onConfigChange_ = std::move(onConfigChange);
+    onRemotePush_ = std::move(onRemotePush);
 
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
     server_.on("/", HTTP_POST, [this]() { handleRoot(); });
@@ -44,6 +46,7 @@ void AdminServer::begin(OtaTriggerCallback onOtaCheck,
     server_.on("/auth", HTTP_GET, [this]() { handleAuth(); });
     server_.on("/ota/status", HTTP_GET, [this]() { handleOtaStatus(); });
     server_.on("/ota/check", HTTP_POST, [this]() { handleOtaCheck(); });
+    server_.on("/remote/push", HTTP_POST, [this]() { handleRemotePush(); });
     server_.onNotFound([this]() { handleRoot(); });
 
     server_.begin();
@@ -314,4 +317,25 @@ void AdminServer::handleOtaCheck() {
         delay(500);
         ESP.restart();
     }
+}
+
+void AdminServer::handleRemotePush() {
+    clientSeen_ = true;
+    if (!requireAuth()) {
+        return;
+    }
+    JsonDocument doc;
+    if (!onRemotePush_) {
+        doc["ok"] = false;
+        doc["queued"] = false;
+        doc["message"] = "Remote-Push nicht verfügbar";
+    } else {
+        auto res = onRemotePush_();
+        doc["ok"] = res.ok;
+        doc["queued"] = res.queued;
+        doc["message"] = res.message;
+    }
+    String out;
+    serializeJson(doc, out);
+    server_.send(200, "application/json; charset=utf-8", out);
 }
