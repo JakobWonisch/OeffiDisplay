@@ -53,10 +53,17 @@ func sendNtfyMessage(ctx context.Context, cfg NtfyConfig, title, body, priority,
 		client.Timeout = 10 * time.Second
 	}
 	if client.CheckRedirect == nil {
-		// Do not follow redirects on POST: a 301/302/303 would turn into a GET
-		// and return 200 without publishing the notification.
-		client.CheckRedirect = func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
+		// Reject redirects that downgrade POST to GET (301/302/303), which
+		// would otherwise return 200 without publishing the notification.
+		// Allow 307/308 redirects that preserve POST and its body.
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if req.Method != http.MethodPost {
+				return http.ErrUseLastResponse
+			}
+			if len(via) >= 10 {
+				return fmt.Errorf("stopped after %d redirects", len(via))
+			}
+			return nil
 		}
 	}
 	resp, err := client.Do(req)

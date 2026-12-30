@@ -555,17 +555,27 @@ func TestAdminNtfyTestEndpoint(t *testing.T) {
 		t.Fatalf("expected 502 on ntfy upstream error, got %d", rec.Code)
 	}
 
-	// Upstream 301 redirect must not be followed as a GET (returns 502).
+	// Upstream 301 redirect must not be followed as a GET (returns 502),
+	// whereas a 308 redirect preserving POST should succeed.
+	var permGotMethod, permGotBody string
 	redirSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/old" {
-			http.Redirect(w, r, "/new", http.StatusMovedPermanently)
-			return
+		switch r.URL.Path {
+		case "/old301":
+			http.Redirect(w, r, "/dest", http.StatusMovedPermanently)
+		case "/old308":
+			http.Redirect(w, r, "/dest", http.StatusPermanentRedirect)
+		case "/dest":
+			b, _ := io.ReadAll(r.Body)
+			permGotMethod = r.Method
+			permGotBody = string(b)
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
 		}
-		w.WriteHeader(http.StatusOK)
 	}))
 	defer redirSrv.Close()
 
-	srv.ntfyCfg.URL = redirSrv.URL + "/old"
+	srv.ntfyCfg.URL = redirSrv.URL + "/old301"
 	srv.ntfyCfg.HTTPClient = redirSrv.Client()
 	req = httptest.NewRequest(http.MethodPost, "/admin/api/ntfy/test", strings.NewReader(`{"type":"test"}`))
 	req.AddCookie(cookie)
@@ -573,5 +583,17 @@ func TestAdminNtfyTestEndpoint(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("expected 502 on ntfy 301 redirect, got %d", rec.Code)
+	}
+
+	srv.ntfyCfg.URL = redirSrv.URL + "/old308"
+	req = httptest.NewRequest(http.MethodPost, "/admin/api/ntfy/test", strings.NewReader(`{"type":"test"}`))
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on ntfy 308 redirect, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	if permGotMethod != http.MethodPost || permGotBody == "" {
+		t.Fatalf("expected POST with body after 308, got method=%q body=%q", permGotMethod, permGotBody)
 	}
 }
