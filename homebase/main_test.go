@@ -554,4 +554,24 @@ func TestAdminNtfyTestEndpoint(t *testing.T) {
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("expected 502 on ntfy upstream error, got %d", rec.Code)
 	}
+
+	// Upstream 301 redirect must not be followed as a GET (returns 502).
+	redirSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/old" {
+			http.Redirect(w, r, "/new", http.StatusMovedPermanently)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer redirSrv.Close()
+
+	srv.ntfyCfg.URL = redirSrv.URL + "/old"
+	srv.ntfyCfg.HTTPClient = redirSrv.Client()
+	req = httptest.NewRequest(http.MethodPost, "/admin/api/ntfy/test", strings.NewReader(`{"type":"test"}`))
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 on ntfy 301 redirect, got %d", rec.Code)
+	}
 }

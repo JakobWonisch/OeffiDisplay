@@ -46,9 +46,18 @@ func sendNtfyMessage(ctx context.Context, cfg NtfyConfig, title, body, priority,
 		req.SetBasicAuth(cfg.User, cfg.Pass)
 	}
 
-	client := cfg.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+	var client http.Client
+	if cfg.HTTPClient != nil {
+		client = *cfg.HTTPClient
+	} else {
+		client.Timeout = 10 * time.Second
+	}
+	if client.CheckRedirect == nil {
+		// Do not follow redirects on POST: a 301/302/303 would turn into a GET
+		// and return 200 without publishing the notification.
+		client.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
