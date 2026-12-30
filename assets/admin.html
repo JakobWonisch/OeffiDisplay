@@ -774,6 +774,10 @@
                 </label>
                 <button type="submit" class="update">Update</button>
             </form>
+            <div style="margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid #ddd;">
+                <button type="button" class="update" style="margin-top: 0;" id="push-remote-config">Lokale Konfiguration an Server senden</button>
+                <p id="remote-push-status"></p>
+            </div>
         </div>
 
         <div class="section">
@@ -810,6 +814,22 @@
                     if (!handedOff) {
                         btn.disabled = false;
                     }
+                }
+            });
+
+            const pushBtn = document.getElementById("push-remote-config");
+            const pushStatusEl = document.getElementById("remote-push-status");
+            pushBtn.addEventListener("click", async () => {
+                pushBtn.disabled = true;
+                pushStatusEl.textContent = "Sende Konfiguration an Server...";
+                try {
+                    const r = await fetch("/remote/push", { method: "POST" });
+                    const data = await r.json();
+                    pushStatusEl.textContent = data.message || (data.ok ? "Gesendet" : "Fehler");
+                } catch (e) {
+                    pushStatusEl.textContent = "Fehler beim Senden an den Server";
+                } finally {
+                    pushBtn.disabled = false;
                 }
             });
         });

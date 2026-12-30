@@ -25,13 +25,21 @@ func (c NtfyConfig) OverdueThreshold() time.Duration {
 }
 
 func sendNtfyNotification(ctx context.Context, cfg NtfyConfig, title, body string) error {
+	return sendNtfyMessage(ctx, cfg, title, body, "high", "warning,battery")
+}
+
+func sendNtfyMessage(ctx context.Context, cfg NtfyConfig, title, body, priority, tags string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.URL, strings.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("build ntfy request: %w", err)
 	}
 	req.Header.Set("Title", title)
-	req.Header.Set("Priority", "high")
-	req.Header.Set("Tags", "warning,battery")
+	if priority != "" {
+		req.Header.Set("Priority", priority)
+	}
+	if tags != "" {
+		req.Header.Set("Tags", tags)
+	}
 	if cfg.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+cfg.Token)
 	} else if cfg.User != "" {
@@ -53,6 +61,36 @@ func sendNtfyNotification(ctx context.Context, cfg NtfyConfig, title, body strin
 		return fmt.Errorf("ntfy returned HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+func buildTestNtfyNotification(kind string, now time.Time) (normKind, title, body, priority, tags string, ok bool) {
+	ts := now.UTC().Format("2006-01-02 15:04:05 UTC")
+	switch strings.TrimSpace(strings.ToLower(kind)) {
+	case "", "test":
+		return "test",
+			"[TEST] Öffi Display Homebase",
+			fmt.Sprintf("Test-Benachrichtigung von Öffi Display Homebase (%s).", ts),
+			"default",
+			"white_check_mark",
+			true
+	case "battery":
+		lastPing := now.Add(-75 * time.Minute).UTC().Format("2006-01-02 15:04:05 UTC")
+		return "battery",
+			"[TEST] Öffi Display offline",
+			fmt.Sprintf("No heartbeat for 1h 15m (last ping: %s). Battery may be empty.", lastPing),
+			"high",
+			"warning,battery",
+			true
+	case "theft":
+		return "theft",
+			"[TEST] Öffi Display Diebstahl-Alarm",
+			fmt.Sprintf("Theft beacon from aa:bb:cc:dd:ee:ff via 198.51.100.1 at %s (3 Wi-Fi networks scanned).", ts),
+			"urgent",
+			"rotating_light,warning",
+			true
+	default:
+		return "", "", "", "", "", false
+	}
 }
 
 // checkOverdue inspects the latest heartbeat and sends a single ntfy alert

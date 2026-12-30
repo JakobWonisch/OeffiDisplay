@@ -147,6 +147,35 @@ void setup() {
         configRetryAttempt = 0;
         nextConfigRetryMs = 0;
         lastRealtimeMs = 0;
+    },
+    []() -> remote_config_client::PushResult {
+        if (!networking::isWifiConnected()) {
+            remote_config_client::PushResult r;
+            String ssid, pass;
+            if (!persistence::loadWifiCredentials(ssid, pass)) {
+                r.message = "Kein WLAN gespeichert";
+                return r;
+            }
+            if (!persistence::loadRemoteSyncEnabled()) {
+                r.message = "Nicht mit WLAN verbunden – Remote-Sync aktivieren oder über WLAN senden";
+                return r;
+            }
+            persistence::setConfigDirty(true);
+            configRetryAttempt = 0;
+            nextConfigRetryMs = 0;
+            r.ok = true;
+            r.queued = true;
+            r.message = "Nicht mit WLAN verbunden – wird nach Verbindung gesendet";
+            return r;
+        }
+        auto res = remote_config_client::pushLocalConfig();
+        if (res.ok) {
+            configRetryAttempt = 0;
+            nextConfigRetryMs = 0;
+            lastConfigSyncMs = millis();
+            initialConfigSyncDone = true;
+        }
+        return res;
     });
 
     apStartMs = millis();

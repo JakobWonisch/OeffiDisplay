@@ -252,6 +252,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/admin/login", s.handleAdminLogin)
 	mux.HandleFunc("/admin/logout", s.handleAdminLogout)
 	mux.HandleFunc("/admin/api/heartbeats", s.handleAdminHeartbeats)
+	mux.HandleFunc("/admin/api/ntfy/test", s.handleAdminNtfyTest)
 	mux.HandleFunc("/admin/api/stops", s.handleAdminStops)
 	mux.HandleFunc("/admin/api/devices", s.handleAdminDevices)
 	mux.HandleFunc("/admin/api/devices/", s.handleAdminDeviceByID)
