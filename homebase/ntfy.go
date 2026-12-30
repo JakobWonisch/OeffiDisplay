@@ -60,6 +60,9 @@ func sendNtfyMessage(ctx context.Context, cfg NtfyConfig, title, body, priority,
 			if req.Method != http.MethodPost {
 				return http.ErrUseLastResponse
 			}
+			if len(via) > 0 && via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
+				return http.ErrUseLastResponse
+			}
 			if len(via) >= 10 {
 				return fmt.Errorf("stopped after %d redirects", len(via))
 			}
