@@ -50,8 +50,8 @@ const maxBodyBytes = 64 * 1024
 
 var deviceRe = regexp.MustCompile(`^[0-9a-fA-F:-]{1,32}$`)
 
-type theftAlertState struct {
-	sentAt     time.Time
+type theftAlertKey struct {
+	device     string
 	remoteAddr string
 }
 
@@ -64,7 +64,7 @@ type server struct {
 	ntfyCfg            NtfyConfig
 	theftAlertCooldown time.Duration
 	theftAlertMu       sync.Mutex
-	lastTheftAlert     map[string]theftAlertState
+	lastTheftAlert     map[theftAlertKey]time.Time
 	filesMu            sync.Mutex // serializes beacon JSONL appends
 	configsMu          sync.Mutex // serializes remote config JSON reads/writes
 	loginSem           chan struct{}
@@ -165,17 +165,23 @@ func (s *server) maybeNotifyTheftBeacon(ts time.Time, device, ip string, wifiCou
 		cooldown = 10 * time.Minute
 	}
 
+	key := theftAlertKey{device: device, remoteAddr: ip}
+
 	s.theftAlertMu.Lock()
 	if s.lastTheftAlert == nil {
-		s.lastTheftAlert = make(map[string]theftAlertState)
+		s.lastTheftAlert = make(map[theftAlertKey]time.Time)
 	}
-	prev, hadPrev := s.lastTheftAlert[device]
-	if hadPrev && prev.remoteAddr == ip && ts.Sub(prev.sentAt) < cooldown {
+	for k, sentAt := range s.lastTheftAlert {
+		if ts.Sub(sentAt) >= cooldown {
+			delete(s.lastTheftAlert, k)
+		}
+	}
+	prev, hadPrev := s.lastTheftAlert[key]
+	if hadPrev && ts.Sub(prev) < cooldown {
 		s.theftAlertMu.Unlock()
 		return
 	}
-	curr := theftAlertState{sentAt: ts, remoteAddr: ip}
-	s.lastTheftAlert[device] = curr
+	s.lastTheftAlert[key] = ts
 	s.theftAlertMu.Unlock()
 
 	cfg := s.ntfyCfg
@@ -185,11 +191,11 @@ func (s *server) maybeNotifyTheftBeacon(ts time.Time, device, ip string, wifiCou
 		if err := sendTheftBeaconNotification(ctx, cfg, device, ip, wifiCount, ts); err != nil {
 			log.Printf("theft beacon ntfy error for %s: %v", device, err)
 			s.theftAlertMu.Lock()
-			if s.lastTheftAlert[device] == curr {
+			if s.lastTheftAlert[key].Equal(ts) {
 				if hadPrev {
-					s.lastTheftAlert[device] = prev
+					s.lastTheftAlert[key] = prev
 				} else {
-					delete(s.lastTheftAlert, device)
+					delete(s.lastTheftAlert, key)
 				}
 			}
 			s.theftAlertMu.Unlock()

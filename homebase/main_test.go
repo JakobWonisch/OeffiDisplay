@@ -682,6 +682,15 @@ func TestTheftBeaconAutomaticNtfyAlert(t *testing.T) {
 		t.Fatalf("unexpected new-IP alert body: %q", a.body)
 	}
 
+	// 3b. Returning to the earlier IP within its cooldown is still suppressed.
+	now = now.Add(1 * time.Minute)
+	postBeacon("198.51.100.10", `{"ssid":"Cafe","bssid":"11:22:33:44:55:66","rssi":-50,"ch":6}`)
+	select {
+	case extra := <-alerts:
+		t.Fatalf("expected cooldown suppression on return to first IP, got alert: %+v", extra)
+	case <-time.After(100 * time.Millisecond):
+	}
+
 	// 4. After cooldown elapses, same IP alerts again; upstream failure still
 	// returns 204 and clears cooldown so the next beacon retries.
 	mu.Lock()
