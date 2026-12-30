@@ -82,6 +82,19 @@ func sendNtfyMessage(ctx context.Context, cfg NtfyConfig, title, body, priority,
 	return nil
 }
 
+func formatTheftBeaconNotification(device, remoteIP string, wifiCount int, ts time.Time) (title, body, priority, tags string) {
+	return "Öffi Display Diebstahl-Alarm",
+		fmt.Sprintf("Theft beacon from %s via %s at %s (%d Wi-Fi networks scanned).",
+			device, remoteIP, ts.UTC().Format("2006-01-02 15:04:05 UTC"), wifiCount),
+		"urgent",
+		"rotating_light,warning"
+}
+
+func sendTheftBeaconNotification(ctx context.Context, cfg NtfyConfig, device, remoteIP string, wifiCount int, ts time.Time) error {
+	title, body, priority, tags := formatTheftBeaconNotification(device, remoteIP, wifiCount, ts)
+	return sendNtfyMessage(ctx, cfg, title, body, priority, tags)
+}
+
 func buildTestNtfyNotification(kind string, now time.Time) (normKind, title, body, priority, tags string, ok bool) {
 	ts := now.UTC().Format("2006-01-02 15:04:05 UTC")
 	switch strings.TrimSpace(strings.ToLower(kind)) {
@@ -101,12 +114,8 @@ func buildTestNtfyNotification(kind string, now time.Time) (normKind, title, bod
 			"warning,battery",
 			true
 	case "theft":
-		return "theft",
-			"[TEST] Öffi Display Diebstahl-Alarm",
-			fmt.Sprintf("Theft beacon from aa:bb:cc:dd:ee:ff via 198.51.100.1 at %s (3 Wi-Fi networks scanned).", ts),
-			"urgent",
-			"rotating_light,warning",
-			true
+		t, b, p, tg := formatTheftBeaconNotification("aa:bb:cc:dd:ee:ff", "198.51.100.1", 3, now)
+		return "theft", "[TEST] " + t, b, p, tg, true
 	default:
 		return "", "", "", "", "", false
 	}

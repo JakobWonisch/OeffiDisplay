@@ -20,6 +20,8 @@
 //   NTFY_TOKEN           optional ntfy Bearer token (overrides Basic auth)
 //   HEARTBEAT_INTERVAL   expected heartbeat interval     (default "60m")
 //   HEARTBEAT_GRACE      overdue grace period            (default "10m")
+//   THEFT_ALERT_COOLDOWN min interval between repeat theft alerts per device
+//                        from the same IP                (default "10m")
 package main
 
 import (
@@ -48,17 +50,25 @@ const maxBodyBytes = 64 * 1024
 
 var deviceRe = regexp.MustCompile(`^[0-9a-fA-F:-]{1,32}$`)
 
+type theftAlertState struct {
+	sentAt     time.Time
+	remoteAddr string
+}
+
 type server struct {
-	dataDir       string
-	homebaseToken string
-	adminPassHash []byte
-	sessionSecret []byte
-	store         *HeartbeatStore
-	ntfyCfg       NtfyConfig
-	filesMu       sync.Mutex // serializes beacon JSONL appends
-	configsMu     sync.Mutex // serializes remote config JSON reads/writes
-	loginSem      chan struct{}
-	now           func() time.Time
+	dataDir            string
+	homebaseToken      string
+	adminPassHash      []byte
+	sessionSecret      []byte
+	store              *HeartbeatStore
+	ntfyCfg            NtfyConfig
+	theftAlertCooldown time.Duration
+	theftAlertMu       sync.Mutex
+	lastTheftAlert     map[string]theftAlertState
+	filesMu            sync.Mutex // serializes beacon JSONL appends
+	configsMu          sync.Mutex // serializes remote config JSON reads/writes
+	loginSem           chan struct{}
+	now                func() time.Time
 }
 
 func envOr(key, fallback string) string {
@@ -140,9 +150,53 @@ func (s *server) handleBeacon(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("beacon from %s via %s: %d wifis", device, ip, len(wifiCount))
+	s.maybeNotifyTheftBeacon(ts, device, ip, len(wifiCount))
 	// 204 is load-bearing: the device treats exactly 204 as "delivered";
 	// captive portals answering 200 must not count.
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) maybeNotifyTheftBeacon(ts time.Time, device, ip string, wifiCount int) {
+	if s.ntfyCfg.URL == "" {
+		return
+	}
+	cooldown := s.theftAlertCooldown
+	if cooldown <= 0 {
+		cooldown = 10 * time.Minute
+	}
+
+	s.theftAlertMu.Lock()
+	if s.lastTheftAlert == nil {
+		s.lastTheftAlert = make(map[string]theftAlertState)
+	}
+	prev, hadPrev := s.lastTheftAlert[device]
+	if hadPrev && prev.remoteAddr == ip && ts.Sub(prev.sentAt) < cooldown {
+		s.theftAlertMu.Unlock()
+		return
+	}
+	curr := theftAlertState{sentAt: ts, remoteAddr: ip}
+	s.lastTheftAlert[device] = curr
+	s.theftAlertMu.Unlock()
+
+	cfg := s.ntfyCfg
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := sendTheftBeaconNotification(ctx, cfg, device, ip, wifiCount, ts); err != nil {
+			log.Printf("theft beacon ntfy error for %s: %v", device, err)
+			s.theftAlertMu.Lock()
+			if s.lastTheftAlert[device] == curr {
+				if hadPrev {
+					s.lastTheftAlert[device] = prev
+				} else {
+					delete(s.lastTheftAlert, device)
+				}
+			}
+			s.theftAlertMu.Unlock()
+			return
+		}
+		log.Printf("sent theft beacon ntfy alert for %s via %s to %s", device, ip, cfg.URL)
+	}()
 }
 
 // handleHeartbeat records a lightweight liveness ping from the battery variant.
@@ -317,14 +371,15 @@ func main() {
 	}
 
 	srv := &server{
-		dataDir:       dataDir,
-		homebaseToken: homebaseToken,
-		adminPassHash: passHash,
-		sessionSecret: initSessionSecret(os.Getenv("SESSION_SECRET"), passHash),
-		store:         store,
-		ntfyCfg:       ntfyCfg,
-		loginSem:      make(chan struct{}, 2),
-		now:           time.Now,
+		dataDir:            dataDir,
+		homebaseToken:      homebaseToken,
+		adminPassHash:      passHash,
+		sessionSecret:      initSessionSecret(os.Getenv("SESSION_SECRET"), passHash),
+		store:              store,
+		ntfyCfg:            ntfyCfg,
+		theftAlertCooldown: parseDurationEnv("THEFT_ALERT_COOLDOWN", 10*time.Minute),
+		loginSem:           make(chan struct{}, 2),
+		now:                time.Now,
 	}
 
 	startOverdueMonitor(context.Background(), store, ntfyCfg, time.Minute)

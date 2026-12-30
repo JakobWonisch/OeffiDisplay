@@ -597,3 +597,109 @@ func TestAdminNtfyTestEndpoint(t *testing.T) {
 		t.Fatalf("expected POST with body after 308, got method=%q body=%q", permGotMethod, permGotBody)
 	}
 }
+
+func TestTheftBeaconAutomaticNtfyAlert(t *testing.T) {
+	now := time.Date(2026, 12, 30, 18, 0, 0, 0, time.UTC)
+	srv := newTestServer(t, "", &now)
+	srv.theftAlertCooldown = 10 * time.Minute
+
+	type alert struct {
+		title    string
+		priority string
+		tags     string
+		body     string
+	}
+	alerts := make(chan alert, 8)
+	var mu sync.Mutex
+	upstreamStatus := http.StatusOK
+	ntfySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		st := upstreamStatus
+		mu.Unlock()
+		alerts <- alert{
+			title:    r.Header.Get("Title"),
+			priority: r.Header.Get("Priority"),
+			tags:     r.Header.Get("Tags"),
+			body:     string(b),
+		}
+		w.WriteHeader(st)
+	}))
+	defer ntfySrv.Close()
+
+	srv.ntfyCfg.URL = ntfySrv.URL + "/oeffi"
+	srv.ntfyCfg.HTTPClient = ntfySrv.Client()
+	h := srv.routes()
+
+	postBeacon := func(ip string, wifis string) {
+		t.Helper()
+		body := `{"device":"aa:bb:cc:dd:ee:ff","wifis":[` + wifis + `]}`
+		req := httptest.NewRequest(http.MethodPost, "/v1/beacon", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+srv.homebaseToken)
+		req.Header.Set("X-Forwarded-For", ip)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("expected 204, got %d", rec.Code)
+		}
+	}
+
+	waitAlert := func() alert {
+		t.Helper()
+		select {
+		case a := <-alerts:
+			return a
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for theft ntfy alert")
+			return alert{}
+		}
+	}
+
+	// 1. First beacon triggers an urgent alert immediately.
+	postBeacon("198.51.100.10", `{"ssid":"Cafe","bssid":"11:22:33:44:55:66","rssi":-50,"ch":6}`)
+	a := waitAlert()
+	if a.title != "Öffi Display Diebstahl-Alarm" || a.priority != "urgent" || a.tags != "rotating_light,warning" {
+		t.Fatalf("unexpected alert headers: %+v", a)
+	}
+	if !strings.Contains(a.body, "aa:bb:cc:dd:ee:ff") || !strings.Contains(a.body, "198.51.100.10") || !strings.Contains(a.body, "1 Wi-Fi") {
+		t.Fatalf("unexpected alert body: %q", a.body)
+	}
+
+	// 2. Repeat beacon within cooldown from the same IP is suppressed.
+	now = now.Add(2 * time.Minute)
+	postBeacon("198.51.100.10", `{"ssid":"Cafe","bssid":"11:22:33:44:55:66","rssi":-50,"ch":6}`)
+	select {
+	case extra := <-alerts:
+		t.Fatalf("expected cooldown suppression, got alert: %+v", extra)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// 3. Beacon from a new IP bypasses cooldown and alerts immediately.
+	now = now.Add(1 * time.Minute)
+	postBeacon("198.51.100.20", `{"ssid":"A","bssid":"aa","rssi":-40,"ch":1},{"ssid":"B","bssid":"bb","rssi":-60,"ch":11}`)
+	a = waitAlert()
+	if !strings.Contains(a.body, "198.51.100.20") || !strings.Contains(a.body, "2 Wi-Fi") {
+		t.Fatalf("unexpected new-IP alert body: %q", a.body)
+	}
+
+	// 4. After cooldown elapses, same IP alerts again; upstream failure still
+	// returns 204 and clears cooldown so the next beacon retries.
+	mu.Lock()
+	upstreamStatus = http.StatusInternalServerError
+	mu.Unlock()
+	now = now.Add(11 * time.Minute)
+	postBeacon("198.51.100.20", `{"ssid":"A","bssid":"aa","rssi":-40,"ch":1}`)
+	_ = waitAlert()
+	// Give the goroutine a moment to revert cooldown state on 500.
+	time.Sleep(50 * time.Millisecond)
+
+	mu.Lock()
+	upstreamStatus = http.StatusOK
+	mu.Unlock()
+	now = now.Add(1 * time.Minute)
+	postBeacon("198.51.100.20", `{"ssid":"A","bssid":"aa","rssi":-40,"ch":1}`)
+	a = waitAlert()
+	if !strings.Contains(a.body, "198.51.100.20") {
+		t.Fatalf("expected retry alert after failed ntfy, got %+v", a)
+	}
+}
