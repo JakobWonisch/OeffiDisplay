@@ -10,11 +10,12 @@
 #include "config.h"
 #include "display_state.h"
 #include "networking.h"
+#include "remote_config.h"
 
 namespace battery_power {
 namespace {
 
-constexpr uint32_t RTC_MAGIC = 0x0EFF1009;
+constexpr uint32_t RTC_MAGIC = 0x0EFF100A;
 constexpr int64_t DAY_US = 86400LL * 1000000LL;
 RTC_DATA_ATTR RtcState rtc;
 
@@ -57,8 +58,12 @@ void begin() {
         rtc.magic = RTC_MAGIC;
         rtc.departureIndex = -1;       // first render starts at the next departure
         rtc.fetchElapsedUs = INT64_MAX;  // fetch immediately on the first wake
+        rtc.heartbeatElapsedUs = INT64_MAX;  // send heartbeat on the first Wi-Fi wake
         rtc.estClockUs = -1;           // no local-clock estimate until first NTP sync
         rtc.lastOtaDayKey = -1;
+        rtc.lastConfigSyncDayKey = -1;
+        rtc.configRetryElapsedUs = INT64_MAX;
+        rtc.configRetryAttempt = 0;
         rtc.lastRefreshSecOfDay = -1;
     } else {
         // Tick the cached countdowns and the local-clock estimate by the
@@ -70,8 +75,10 @@ void begin() {
                                  ? rtc.lastSleepUs
                                  : static_cast<int64_t>(WAKE_INTERVAL_US);
         int64_t elapsedUs = now - rtc.lastWakeUs;
+        bool usedFallback = false;
         if (elapsedUs < expectedUs || elapsedUs > 3 * expectedUs) {
             elapsedUs = expectedUs;
+            usedFallback = true;
         }
         for (size_t i = 0; i < rtc.departureCount; i++) {
             rtc.departures[i].remainingUs -= elapsedUs;
@@ -82,6 +89,21 @@ void begin() {
         } else {
             rtc.fetchElapsedUs = INT64_MAX;
         }
+        if (rtc.configRetryElapsedUs < INT64_MAX - elapsedUs) {
+            rtc.configRetryElapsedUs += elapsedUs;
+        } else {
+            rtc.configRetryElapsedUs = INT64_MAX;
+        }
+        int64_t heartbeatDeltaUs = elapsedUs;
+        if (usedFallback && rtc.lastAwakeUs > 0) {
+            heartbeatDeltaUs += rtc.lastAwakeUs;
+        }
+        if (rtc.heartbeatElapsedUs < INT64_MAX - heartbeatDeltaUs) {
+            rtc.heartbeatElapsedUs += heartbeatDeltaUs;
+        } else {
+            rtc.heartbeatElapsedUs = INT64_MAX;
+        }
+        rtc.lastAwakeUs = 0;
         if (rtc.estClockUs >= 0) {
             rtc.estClockUs += elapsedUs;
             while (rtc.estClockUs >= DAY_US) {
@@ -274,6 +296,43 @@ void noteOtaCheck(int localDayKey) {
     }
 }
 
+bool hasSyncedConfigSinceBoot() {
+    return rtc.lastConfigSyncDayKey >= 0;
+}
+
+bool isConfigSyncDue(int localDayKey, int minutesOfDay) {
+    return oeffi::isDailyOtaDue(localDayKey, minutesOfDay, OTA_DAILY_CHECK_MIN,
+                                rtc.lastConfigSyncDayKey);
+}
+
+void noteConfigSync(int localDayKey) {
+    if (localDayKey >= 0) {
+        rtc.lastConfigSyncDayKey = localDayKey;
+    } else if (rtc.lastConfigSyncDayKey < 0) {
+        rtc.lastConfigSyncDayKey = 0;
+    }
+}
+
+bool isConfigRetryDue() {
+    if (rtc.configRetryAttempt == 0) {
+        return true;
+    }
+    int64_t delayUs =
+        static_cast<int64_t>(oeffi::configSyncBackoffSec(rtc.configRetryAttempt - 1)) *
+        1000000LL;
+    return rtc.configRetryElapsedUs >= delayUs;
+}
+
+void noteConfigRetryFailed() {
+    rtc.configRetryAttempt++;
+    rtc.configRetryElapsedUs = 0;
+}
+
+void resetConfigRetry() {
+    rtc.configRetryAttempt = 0;
+    rtc.configRetryElapsedUs = INT64_MAX;
+}
+
 bool isFullRefreshDue() {
     return rtc.fullRefreshElapsedUs >=
            static_cast<int64_t>(EINK_FULL_REFRESH_INTERVAL_US);
@@ -283,16 +342,42 @@ void noteFullRefresh() {
     rtc.fullRefreshElapsedUs = 0;
 }
 
+bool isHeartbeatDue() {
+    return rtc.heartbeatElapsedUs >=
+           static_cast<int64_t>(HEARTBEAT_INTERVAL_US);
+}
+
+void noteHeartbeatSent() {
+    rtc.heartbeatElapsedUs = 0;
+}
+
+void noteHeartbeatFailure() {
+    int64_t interval = static_cast<int64_t>(HEARTBEAT_INTERVAL_US);
+    int64_t retry = static_cast<int64_t>(HEARTBEAT_RETRY_US);
+    rtc.heartbeatElapsedUs = interval > retry ? interval - retry : 0;
+}
+
+uint64_t heartbeatRemainingUs() {
+    int64_t interval = static_cast<int64_t>(HEARTBEAT_INTERVAL_US);
+    if (rtc.heartbeatElapsedUs >= interval) {
+        return 0;
+    }
+    return static_cast<uint64_t>(interval - rtc.heartbeatElapsedUs);
+}
+
 uint32_t bootCount() {
     return rtc.bootCount;
 }
 
 void markSleepRequest(uint64_t intervalUs) {
+    int64_t awakeUs = esp_timer_get_time() - rtc.lastWakeUs;
+    int64_t maxAwakeUs = static_cast<int64_t>(SETUP_PORTAL_MAX_MS) * 1000LL;
+    rtc.lastAwakeUs = (awakeUs > 0 && awakeUs <= maxAwakeUs) ? awakeUs : 0;
     rtc.lastSleepUs = static_cast<int64_t>(intervalUs);
 }
 
 [[noreturn]] void sleepDeep(uint64_t intervalUs) {
-    rtc.lastSleepUs = static_cast<int64_t>(intervalUs);
+    markSleepRequest(intervalUs);
     esp_sleep_enable_timer_wakeup(intervalUs);
 
     if (!isReedClosed()) {

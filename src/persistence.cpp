@@ -1,6 +1,7 @@
 #include "persistence.h"
 
 #include <Preferences.h>
+#include <esp_system.h>
 
 #include "config.h"
 
@@ -19,6 +20,10 @@ constexpr const char* KEY_QUIET_INTERVAL = "qt_int";
 constexpr const char* KEY_FINE_REFRESH = "fine_ref";
 constexpr const char* KEY_ADMIN_AUTH_EN = "auth_en";
 constexpr const char* KEY_ADMIN_AUTH_PW = "auth_pw";
+constexpr const char* KEY_DEVICE_UUID = "dev_uuid";
+constexpr const char* KEY_DEVICE_SECRET = "dev_sec";
+constexpr const char* KEY_CONFIG_DIRTY = "cfg_dirty";
+constexpr const char* KEY_REMOTE_SYNC_EN = "rem_sync";
 }  // namespace
 
 std::string loadStopsJson() {
@@ -38,14 +43,15 @@ std::vector<oeffi::StopConfig> loadStops() {
     return oeffi::stopsFromJson(loadStopsJson());
 }
 
-void saveStops(const std::vector<oeffi::StopConfig>& stops) {
+bool saveStops(const std::vector<oeffi::StopConfig>& stops) {
     std::string json = oeffi::stopsToJson(stops);
     Preferences prefs;
     if (!prefs.begin(NVS_NAMESPACE, false)) {
-        return;
+        return false;
     }
-    prefs.putString(KEY_STOPS, json.c_str());
+    size_t written = prefs.putString(KEY_STOPS, json.c_str());
     prefs.end();
+    return written == json.size();
 }
 
 bool loadWifiCredentials(String& outSsid, String& outPassword) {
@@ -182,6 +188,110 @@ void saveAdminAuth(bool enabled, const String& password) {
     prefs.putBool(KEY_ADMIN_AUTH_EN, enabled);
     prefs.putString(KEY_ADMIN_AUTH_PW, password);
     prefs.end();
+}
+
+std::string loadOrCreateDeviceUuid() {
+    Preferences prefs;
+    if (prefs.begin(NVS_NAMESPACE, true)) {
+        String existing = prefs.getString(KEY_DEVICE_UUID, "");
+        prefs.end();
+        std::string s(existing.c_str());
+        if (oeffi::isValidUuid(s)) {
+            return s;
+        }
+    }
+
+    uint8_t raw[16];
+    esp_fill_random(raw, sizeof(raw));
+    std::string uuid = oeffi::formatUuidV4(raw);
+
+    if (prefs.begin(NVS_NAMESPACE, false)) {
+        prefs.putString(KEY_DEVICE_UUID, uuid.c_str());
+        prefs.end();
+    }
+    return uuid;
+}
+
+std::string loadOrCreateDeviceSecret() {
+    Preferences prefs;
+    if (prefs.begin(NVS_NAMESPACE, true)) {
+        String existing = prefs.getString(KEY_DEVICE_SECRET, "");
+        prefs.end();
+        if (existing.length() == 64) {
+            return std::string(existing.c_str());
+        }
+    }
+
+    uint8_t raw[32];
+    esp_fill_random(raw, sizeof(raw));
+    std::string secret = oeffi::formatHexBytes(raw, sizeof(raw));
+
+    if (prefs.begin(NVS_NAMESPACE, false)) {
+        prefs.putString(KEY_DEVICE_SECRET, secret.c_str());
+        prefs.end();
+    }
+    return secret;
+}
+
+bool isConfigDirty() {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, true)) {
+        return false;
+    }
+    bool dirty = prefs.getBool(KEY_CONFIG_DIRTY, false);
+    prefs.end();
+    return dirty;
+}
+
+void setConfigDirty(bool dirty) {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, false)) {
+        return;
+    }
+    if (prefs.getBool(KEY_CONFIG_DIRTY, false) != dirty) {
+        prefs.putBool(KEY_CONFIG_DIRTY, dirty);
+    }
+    prefs.end();
+}
+
+bool loadRemoteSyncEnabled() {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, true)) {
+        return true;
+    }
+    bool enabled = prefs.getBool(KEY_REMOTE_SYNC_EN, true);
+    prefs.end();
+    return enabled;
+}
+
+void saveRemoteSyncEnabled(bool enabled) {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, false)) {
+        return;
+    }
+    prefs.putBool(KEY_REMOTE_SYNC_EN, enabled);
+    prefs.end();
+}
+
+oeffi::RemoteConfig loadRemoteConfig() {
+    oeffi::RemoteConfig cfg;
+    cfg.stops = loadStops();
+    cfg.displayMode = loadDisplayMode();
+    cfg.displayRotation = loadDisplayRotation();
+    cfg.quietTime = loadQuietTime();
+    cfg.fineRefreshSec = loadFineRefreshSec();
+    return cfg;
+}
+
+bool saveRemoteConfig(const oeffi::RemoteConfig& cfg) {
+    if (!saveStops(cfg.stops)) {
+        return false;
+    }
+    saveDisplayMode(cfg.displayMode);
+    saveDisplayRotation(cfg.displayRotation);
+    saveQuietTime(cfg.quietTime);
+    saveFineRefreshSec(cfg.fineRefreshSec);
+    return true;
 }
 
 }  // namespace persistence

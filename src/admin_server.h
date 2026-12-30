@@ -9,11 +9,13 @@ class AdminServer {
   public:
     using OtaTriggerCallback = std::function<ota_updater::OtaCheckResult()>;
     using RotationChangeCallback = std::function<void(uint8_t)>;
+    using ConfigChangeCallback = std::function<void()>;
 
     AdminServer();
 
     void begin(OtaTriggerCallback onOtaCheck,
-               RotationChangeCallback onRotationChange = nullptr);
+               RotationChangeCallback onRotationChange = nullptr,
+               ConfigChangeCallback onConfigChange = nullptr);
     void handleClient();
 
     bool wasClientSeen() const { return clientSeen_; }
@@ -35,6 +37,7 @@ class AdminServer {
     WebServer server_;
     OtaTriggerCallback onOtaCheck_;
     RotationChangeCallback onRotationChange_;
+    ConfigChangeCallback onConfigChange_;
     bool clientSeen_ = false;
     bool startRequested_ = false;
 };

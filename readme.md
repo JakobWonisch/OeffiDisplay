@@ -35,7 +35,7 @@ Wiener Linien realtime API  <--  ESP32 (C++/PlatformIO, HTTPS)  -->  SH1106 OLED
 | --- | --- |
 | `src/` | ESP32 firmware sources shared by both variants (`admin_server`, `networking`, `realtime_client`, `persistence`, `ota_updater`), plus variant-specific code in `src/wall/` and `src/battery/` (`main.cpp`, `display`, `power`, `theft`) |
 | `include/` | `config.h` + per-variant `config_wall.h`/`config_battery.h` (all tunables: pins, timeouts, OTA repo, stolen mode), `github_root_cas.h`, generated `generated_assets.h` |
-| `theft-beacon/` | Tiny Go service (scratch Docker image) that receives Wi-Fi scan beacons from a stolen battery variant |
+| `homebase/` | Go backend service (scratch Docker image) handling stolen-mode Wi-Fi beacons, hourly battery heartbeats (SQLite + ntfy overdue alerts), remote device config sync, and `/admin` UI |
 | `lib/oeffi_core/` | Platform-independent logic: stop query/JSON, Wiener Linien parsing, display paging, SemVer — covered by native unit tests |
 | `assets/` | `admin.html`, `startup.html`, `clean-stops.csv` (stop catalogue); embedded into the firmware by `scripts/embed_assets.py` |
 | `test/` | Unity tests, run on the host with `pio test -e native` |
@@ -92,7 +92,7 @@ it was taken and switches to stolen mode:
 1. Wake every `STOLEN_WAKE_INTERVAL_US` (default 60 s) and scan all Wi-Fi networks in range.
 2. If the home SSID shows up in a scan, reconnect and resume normal operation — stolen mode ends.
 3. Otherwise connect to the first open (unencrypted) network, strongest signal first, and POST the scan results
-   to `THEFT_BEACON_URL`. Only an HTTP `204` response counts as delivered, so captive portals can't fake it.
+   to `HOMEBASE_URL/v1/beacon`. Only an HTTP `204` response counts as delivered, so captive portals can't fake it.
 4. An AP that grants an IP but can't deliver (captive portal, no egress, server down) is BSSID-blacklisted for
    `STOLEN_BLACKLIST_US` (24 h) — the next candidate is tried immediately, and future wakes skip the dead one.
 5. On success or when no usable open networks remain, sleep until the next stolen interval.
@@ -102,19 +102,19 @@ index, and the receiver additionally logs the public IP the beacon arrived from.
 
 ### Configure before flashing
 
-Stolen mode is useless until pointed at a working beacon endpoint. In `include/config_battery.h` (or via
+Stolen mode, hourly heartbeats, and remote config sync all talk to your `homebase` server. In `include/config.h` (or via
 `-D` build flags) set:
 
 ```c
-#define THEFT_BEACON_URL   "https://beacon.your-domain.tld/v1/beacon"
-#define THEFT_BEACON_TOKEN "same-token-as-BEACON_TOKEN-on-the-server"
+#define HOMEBASE_URL   "https://homebase.your-domain.tld"
+#define HOMEBASE_TOKEN "same-token-as-HOMEBASE_TOKEN-on-the-server"
 ```
 
-- Deploy the receiver first: `theft-beacon/` (`docker compose up -d --build`, set `BEACON_TOKEN` in `.env`, put a
-  TLS proxy in front — see `theft-beacon/README.md`). The endpoint **must** answer `204` on success.
+- Deploy the server first: `homebase/` (`docker compose up -d --build`, set `HOMEBASE_TOKEN` in `.env`, put a
+  TLS proxy in front — see `homebase/README.md`). The beacon and heartbeat endpoints **must** answer `204` on success.
 - The token is sent as `Authorization: Bearer …`; keep it out of git (e.g. a private `extra_configs` ini).
-- For OTA-released firmware, don't hardcode it: the CI workflow bakes in `THEFT_BEACON_URL` (repo **variable**)
-  and `THEFT_BEACON_TOKEN` (repo **secret**) via `scripts/env_flags.py` — Settings → Secrets and variables →
+- For OTA-released firmware, don't hardcode it: the CI workflow bakes in `HOMEBASE_URL` (repo **variable**)
+  and `HOMEBASE_TOKEN` (repo **secret**) via `scripts/env_flags.py` — Settings → Secrets and variables →
   Actions. Use a quote-/space-free token (hex or base64url). Caveat: the token is inside the released `.bin`, so
   if your releases are public, treat it as extractable — it only keeps casual spam out.
 - Optional tuning in `config_battery.h`: `STOLEN_WAKE_INTERVAL_US`, `STOLEN_AFTER_MISSES`, scan/connect/HTTP

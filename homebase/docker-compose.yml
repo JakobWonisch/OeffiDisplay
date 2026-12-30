@@ -1,0 +1,34 @@
+# Deploy behind a TLS-terminating reverse proxy (Caddy, nginx, Traefik) so
+# traffic is encrypted on the wire.
+#
+# Quick start:
+#   cp .env.example .env   # or create .env with the variables below
+#   docker compose up -d --build
+#
+# Generate ADMIN_PASSWORD_HASH (base64-encoded bcrypt, avoids '$' escaping in .env):
+#   docker compose run --rm homebase -hash-password 'your-admin-password'
+services:
+  homebase:
+    build: .
+    restart: always
+    environment:
+      HOMEBASE_TOKEN: ${HOMEBASE_TOKEN:?Set HOMEBASE_TOKEN in .env or the environment}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      NTFY_URL: ${NTFY_URL:-}
+      NTFY_USER: ${NTFY_USER:-}
+      NTFY_PASS: ${NTFY_PASS:-}
+      NTFY_TOKEN: ${NTFY_TOKEN:-}
+      HEARTBEAT_INTERVAL: ${HEARTBEAT_INTERVAL:-60m}
+      HEARTBEAT_GRACE: ${HEARTBEAT_GRACE:-10m}
+    volumes:
+      - homebase-data:/data
+    networks:
+      - proxy
+
+volumes:
+  homebase-data:
+
+networks:
+  proxy:
+    external: true

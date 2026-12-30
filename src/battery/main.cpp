@@ -7,11 +7,13 @@
 #include "config.h"
 #include "display.h"
 #include "display_state.h"
+#include "heartbeat.h"
 #include "networking.h"
 #include "ota_updater.h"
 #include "persistence.h"
 #include "power.h"
 #include "realtime_client.h"
+#include "remote_config_client.h"
 #include "semver.h"
 #include "theft.h"
 
@@ -43,7 +45,8 @@ bool runSetupPortal() {
         [&lastDrawMs](uint8_t rot) {
             display.setRotation(rot);
             lastDrawMs = 0;
-        });
+        },
+        []() { battery_power::resetConfigRetry(); });
     display.showWifiSetup(AP_UPTIME_AFTER_BOOT_MS / 1000, false);
 
     uint32_t start = millis();
@@ -101,7 +104,8 @@ void runLanSetupPortal() {
             display.setRotation(rot);
             lastDrawMs = 0;
             drewKeepOpen = false;
-        });
+        },
+        []() { battery_power::resetConfigRetry(); });
     display.showLanSetup(ipStr.c_str(), AP_UPTIME_AFTER_BOOT_MS / 1000, false);
 
     uint32_t start = millis();
@@ -144,6 +148,27 @@ void runDailyOtaCheck() {
     ota_updater::checkAndApply(display);  // reboots on success
 }
 
+// Runs remote config sync and updates RTC retry/daily state. Returns true when
+// a new config from the server was applied locally.
+bool runRemoteConfigSync(int dayKey) {
+    if (!persistence::loadRemoteSyncEnabled()) {
+        return false;
+    }
+    bool applied = false;
+    auto res = remote_config_client::sync(&applied);
+    if (res == remote_config_client::SyncResult::Synced) {
+        battery_power::resetConfigRetry();
+        battery_power::noteConfigSync(dayKey);
+    } else if (res == remote_config_client::SyncResult::RetryNeeded ||
+               res == remote_config_client::SyncResult::Error) {
+        battery_power::noteConfigRetryFailed();
+    }
+    if (applied) {
+        display.setRotation(persistence::loadDisplayRotation());
+    }
+    return applied;
+}
+
 // Fetches departures into the RTC cache. Returns false when the fetch
 // failed (previous cache is kept) or no stops are configured.
 bool fetchAndCache() {
@@ -166,6 +191,17 @@ bool fetchAndCache() {
     Serial.printf("[fetch] cached %u departures\n",
                   static_cast<unsigned>(departures.size()));
     return true;
+}
+
+void maybeSendHeartbeat() {
+    if (!heartbeat::isConfigured() || !battery_power::isHeartbeatDue()) {
+        return;
+    }
+    if (heartbeat::send()) {
+        battery_power::noteHeartbeatSent();
+    } else {
+        battery_power::noteHeartbeatFailure();
+    }
 }
 
 // Advances the RTC paging state and repaints the changed field windows from
@@ -316,6 +352,7 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
                 }
             }
             fetchFailed = !fetchAndCache();
+            maybeSendHeartbeat();
         } else {
             display.showLines("Update-Prüfung", "WLAN Fehler", truncSsid.c_str());
             delay(3000);
@@ -340,11 +377,17 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
         cachedDepartures, COARSE_REFRESH_INTERVAL_SEC, fineRefreshSec,
         FINE_REFRESH_THRESHOLD_MIN);
     uint64_t fetchIntervalUs =
-        static_cast<uint64_t>(refreshIntervalSec) * 1000000ULL;
-    if (!alreadyFetched &&
-        (wifiConnected || forceFetch || theft::isStolenMode() ||
-         (haveCreds && (quietActive || battery_power::isFetchDue(fetchIntervalUs))))) {
-        battery_power::noteFetchAttempt();
+        quietActive
+            ? static_cast<uint64_t>(quiet.intervalMin) * 60ULL * 1000000ULL
+            : static_cast<uint64_t>(refreshIntervalSec) * 1000000ULL;
+    bool fetchDue = wifiConnected || forceFetch || theft::isStolenMode() ||
+                    (haveCreds && battery_power::isFetchDue(fetchIntervalUs));
+    bool heartbeatDue =
+        haveCreds && heartbeat::isConfigured() && battery_power::isHeartbeatDue();
+    if (!alreadyFetched && (fetchDue || heartbeatDue)) {
+        if (fetchDue) {
+            battery_power::noteFetchAttempt();
+        }
         bool connected =
             wifiConnected || battery_power::connectWifi(wifiSsid, wifiPass);
         if (connected) {
@@ -361,13 +404,44 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
                 quietActive = oeffi::isQuietTime(h * 60 + m, quiet.startMin,
                                                  quiet.endMin);
             }
-            fetchFailed = !fetchAndCache();
+            if (fetchDue) {
+                fetchFailed = !fetchAndCache();
+            }
+            maybeSendHeartbeat();
+            int dayKey = oeffi_clock::localDayKey();
+            int curMin = oeffi_clock::minutesOfDay();
+            bool ranOtaCheck = false;
             if (!oeffi::isDevVersion(FIRMWARE_VERSION)) {
-                int dayKey = oeffi_clock::localDayKey();
-                int curMin = oeffi_clock::minutesOfDay();
                 if (battery_power::isOtaCheckDue(dayKey, curMin)) {
                     battery_power::noteOtaCheck(dayKey);
-                    runDailyOtaCheck();
+                    runDailyOtaCheck();  // reboots if an update was installed
+                    ranOtaCheck = true;
+                }
+            }
+            // Remote config sync on battery:
+            // 1) Immediately after daily OTA check completes (and on the first
+            //    Wi-Fi wake after an OTA reboot / cold boot).
+            // 2) Whenever local edits are pending (respecting staggered retry).
+            bool startupSyncDue =
+                !battery_power::hasSyncedConfigSinceBoot() &&
+                battery_power::isConfigRetryDue();
+            bool configDue =
+                ranOtaCheck || startupSyncDue ||
+                (oeffi::isDevVersion(FIRMWARE_VERSION) &&
+                 battery_power::isConfigSyncDue(dayKey, curMin));
+            bool dirtyRetryDue =
+                persistence::isConfigDirty() && battery_power::isConfigRetryDue();
+            if (configDue || dirtyRetryDue) {
+                if (runRemoteConfigSync(dayKey)) {
+                    quiet = persistence::loadQuietTime();
+                    int nowMin = oeffi_clock::minutesOfDay();
+                    if (nowMin < 0) {
+                        nowMin = battery_power::estMinutesOfDay();
+                    }
+                    quietActive = nowMin >= 0 &&
+                                  oeffi::isQuietTime(nowMin, quiet.startMin,
+                                                     quiet.endMin);
+                    fetchFailed = !fetchAndCache();
                 }
             }
         } else {
@@ -383,6 +457,7 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
                     theft::clearHomeMisses();
                     battery_power::markFirmwareValidOnce();
                     fetchFailed = !fetchAndCache();
+                    maybeSendHeartbeat();
                 } else {
                     display.hibernate();
                     battery_power::sleepDeep(STOLEN_WAKE_INTERVAL_US);
@@ -395,10 +470,17 @@ uint64_t runWakeCycle(esp_sleep_wakeup_cause_t cause, bool coldBoot,
 
     bool hadDepartures = renderDepartureRows(haveCreds, fetchFailed);
 
-    if (quietActive) {
-        return static_cast<uint64_t>(quiet.intervalMin) * 60ULL * 1000000ULL;
+    uint64_t sleepUs =
+        quietActive
+            ? static_cast<uint64_t>(quiet.intervalMin) * 60ULL * 1000000ULL
+            : (hadDepartures ? WAKE_INTERVAL_US : IDLE_WAKE_INTERVAL_US);
+    if (haveCreds && !theft::isStolenMode() && heartbeat::isConfigured()) {
+        uint64_t hbRem = battery_power::heartbeatRemainingUs();
+        if (hbRem > 0 && hbRem < sleepUs) {
+            sleepUs = hbRem < WAKE_INTERVAL_US ? WAKE_INTERVAL_US : hbRem;
+        }
     }
-    return hadDepartures ? WAKE_INTERVAL_US : IDLE_WAKE_INTERVAL_US;
+    return sleepUs;
 }
 
 void setup() {
