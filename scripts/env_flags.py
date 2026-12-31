@@ -1,7 +1,7 @@
 """Appends -D build flags from environment variables that are set.
 
 CI sets FIRMWARE_VERSION to the git tag and HOMEBASE_URL / HOMEBASE_TOKEN from
-repo variables/secrets so released binaries can reach the homebase server.
+the "Deploy" GitHub environment so released binaries can reach the homebase server.
 Local builds leave them unset and fall back to the defaults in include/config.h.
 Using env vars + this pre-script instead of PLATFORMIO_BUILD_FLAGS keeps the
 override from replacing build_flags (which would drop VARIANT_* and OTA_*

@@ -113,9 +113,9 @@ Stolen mode, hourly heartbeats, and remote config sync all talk to your `homebas
 - Deploy the server first: `homebase/` (`docker compose up -d --build`, set `HOMEBASE_TOKEN` in `.env`, put a
   TLS proxy in front — see `homebase/README.md`). The beacon and heartbeat endpoints **must** answer `204` on success.
 - The token is sent as `Authorization: Bearer …`; keep it out of git (e.g. a private `extra_configs` ini).
-- For OTA-released firmware, don't hardcode it: the CI workflow bakes in `HOMEBASE_URL` (repo **variable**)
-  and `HOMEBASE_TOKEN` (repo **secret**) via `scripts/env_flags.py` — Settings → Secrets and variables →
-  Actions. Use a quote-/space-free token (hex or base64url). Caveat: the token is inside the released `.bin`, so
+- For OTA-released firmware, don't hardcode it: the CI release job bakes in `HOMEBASE_URL` (**variable**)
+  and `HOMEBASE_TOKEN` (**secret**) from the `Deploy` GitHub environment via `scripts/env_flags.py` — Settings →
+  Environments → `Deploy`. Use a quote-/space-free token (hex or base64url). Caveat: the token is inside the released `.bin`, so
   if your releases are public, treat it as extractable — it only keeps casual spam out.
 - Optional tuning in `config_battery.h`: `STOLEN_WAKE_INTERVAL_US`, `STOLEN_AFTER_MISSES`, scan/connect/HTTP
   timeouts, `STOLEN_BLACKLIST_US`, `STOLEN_MAX_ATTEMPTS_PER_WAKE`.
