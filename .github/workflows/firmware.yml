@@ -7,7 +7,7 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-and-test:
@@ -37,21 +37,67 @@ jobs:
       - name: Run native unit tests
         run: pio test -e native
 
+      - name: Build firmware (wall + battery)
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        env:
+          FIRMWARE_VERSION: 0.0.0-dev
+        run: pio run -e esp32dev -e xiao-esp32c3
+
+      - name: Stage firmware artifacts
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        run: |
+          mkdir -p release
+          cp .pio/build/esp32dev/firmware.bin release/firmware-wall.bin
+          # firmware.bin = wall build, kept for OTA compatibility with pre-split devices
+          cp .pio/build/esp32dev/firmware.bin release/firmware.bin
+          cp .pio/build/xiao-esp32c3/firmware.bin release/firmware-battery.bin
+
+      - name: Upload firmware artifacts
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: release/
+
+  release:
+    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: Deploy
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio/cache
+            ~/.platformio/platforms
+            ~/.platformio/packages
+          key: ${{ runner.os }}-pio-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
       - name: Determine firmware version
         id: version
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=0.0.0-dev" >> "$GITHUB_OUTPUT"
-          fi
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
-      - name: Build firmware (wall + battery)
+      - name: Build release firmware (wall + battery)
         env:
           FIRMWARE_VERSION: ${{ steps.version.outputs.version }}
           # Baked into released binaries by scripts/env_flags.py so beacons,
           # heartbeats, and remote config sync reach the homebase server.
-          # Repo-level variable + secret; unset is fine — config.h defaults apply.
+          # Read from the "Deploy" GitHub environment; unset falls back to config.h defaults.
           HOMEBASE_URL: ${{ vars.HOMEBASE_URL }}
           HOMEBASE_TOKEN: ${{ secrets.HOMEBASE_TOKEN }}
         run: pio run -e esp32dev -e xiao-esp32c3
@@ -71,7 +117,6 @@ jobs:
           path: release/
 
       - name: Publish GitHub Release with firmware binaries
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: release/*.bin

@@ -135,7 +135,7 @@ seeded by `syncLocalClock` after each NTP sync) when POSIX `time()` is unsynced 
   (gitignored, regenerated on build).
 - `scripts/env_flags.py` (pre-build): appends `-D` flags for `FIRMWARE_VERSION`,
   `HOMEBASE_URL`, `HOMEBASE_TOKEN`, `HEARTBEAT_URL` from same-named env vars (CI sets them from the git
-  tag / repo variables+secrets; local builds use the config.h defaults). Do NOT use
+  tag / `Deploy` environment variables+secrets on release tags; local builds use the config.h defaults). Do NOT use
   `PLATFORMIO_BUILD_FLAGS` for this — it replaces `build_flags` wholesale.
 - OTA assets: releases attach `firmware-wall.bin`, `firmware-battery.bin`, and `firmware.bin`
   (wall copy kept for pre-split devices still looking for that name). Each env sets

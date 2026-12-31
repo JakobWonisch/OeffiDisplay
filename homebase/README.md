@@ -50,7 +50,7 @@ Backend service for Öffi Display (wall + battery variants):
    docker compose up -d
    ```
 
-4. Configure firmware builds (or GitHub Actions repo variable + secret):
+4. Configure firmware builds (or GitHub Actions `Deploy` environment variable + secret):
    - `HOMEBASE_URL=https://homebase.example.com`
    - `HOMEBASE_TOKEN=<same-token>`
 
