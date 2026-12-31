@@ -904,7 +904,7 @@
                     );
                     if (data.ok && data.applied) {
                         reloading = true;
-                        setTimeout(() => window.location.reload(), 900);
+                        setTimeout(() => window.location.assign("/"), 900);
                     }
                 } catch (e) {
                     setStatus(pullStatusEl, "Fehler beim Laden vom Server", "error");
