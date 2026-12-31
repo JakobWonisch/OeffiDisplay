@@ -17,6 +17,12 @@ struct PushResult {
     std::string message;
 };
 
+struct PullResult {
+    bool ok = false;
+    bool applied = false;
+    std::string message;
+};
+
 // Synchronizes remote configuration with the backend API.
 // - Respects persistence::loadRemoteSyncEnabled().
 // - Registers unknown devices by uploading local config on 404.
@@ -32,5 +38,9 @@ bool isConfigured();
 // Immediately pushes the current local configuration to the remote server.
 // Clears the local dirty flag once the server echoes the matching config.
 PushResult pushLocalConfig();
+
+// Immediately fetches the remote configuration from the server and applies it
+// locally (overwriting any unpushed local edits and clearing the dirty flag).
+PullResult pullServerConfig();
 
 }  // namespace remote_config_client

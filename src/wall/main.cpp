@@ -181,6 +181,30 @@ void setup() {
             initialConfigSyncDone = true;
         }
         return res;
+    },
+    []() -> remote_config_client::PullResult {
+        if (!remote_config_client::isConfigured()) {
+            remote_config_client::PullResult r;
+            r.message = "Kein Server konfiguriert";
+            return r;
+        }
+        if (!networking::isWifiConnected()) {
+            remote_config_client::PullResult r;
+            r.message = "Nicht mit WLAN verbunden – bitte zuerst über WLAN verbinden";
+            return r;
+        }
+        auto res = remote_config_client::pullServerConfig();
+        if (res.ok) {
+            configRetryAttempt = 0;
+            nextConfigRetryMs = 0;
+            lastConfigSyncMs = millis();
+            initialConfigSyncDone = true;
+        }
+        if (res.applied) {
+            display.setRotation(persistence::loadDisplayRotation());
+            lastRealtimeMs = 0;
+        }
+        return res;
     });
 
     apStartMs = millis();

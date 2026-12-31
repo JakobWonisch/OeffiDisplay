@@ -30,11 +30,13 @@ int parseHm(const String& hm, int fallback) {
 void AdminServer::begin(OtaTriggerCallback onOtaCheck,
                         RotationChangeCallback onRotationChange,
                         ConfigChangeCallback onConfigChange,
-                        RemotePushCallback onRemotePush) {
+                        RemotePushCallback onRemotePush,
+                        RemotePullCallback onRemotePull) {
     onOtaCheck_ = std::move(onOtaCheck);
     onRotationChange_ = std::move(onRotationChange);
     onConfigChange_ = std::move(onConfigChange);
     onRemotePush_ = std::move(onRemotePush);
+    onRemotePull_ = std::move(onRemotePull);
 
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
     server_.on("/", HTTP_POST, [this]() { handleRoot(); });
@@ -47,6 +49,7 @@ void AdminServer::begin(OtaTriggerCallback onOtaCheck,
     server_.on("/ota/status", HTTP_GET, [this]() { handleOtaStatus(); });
     server_.on("/ota/check", HTTP_POST, [this]() { handleOtaCheck(); });
     server_.on("/remote/push", HTTP_POST, [this]() { handleRemotePush(); });
+    server_.on("/remote/pull", HTTP_POST, [this]() { handleRemotePull(); });
     server_.onNotFound([this]() { handleRoot(); });
 
     server_.begin();
@@ -304,6 +307,7 @@ void AdminServer::handleOtaCheck() {
     } else {
         auto res = onOtaCheck_();
         doc["checked"] = res.checked;
+        doc["upToDate"] = res.upToDate;
         doc["updated"] = res.updated;
         doc["handoff"] = res.handoff;
         doc["latest"] = res.latestTag;
@@ -333,6 +337,27 @@ void AdminServer::handleRemotePush() {
         auto res = onRemotePush_();
         doc["ok"] = res.ok;
         doc["queued"] = res.queued;
+        doc["message"] = res.message;
+    }
+    String out;
+    serializeJson(doc, out);
+    server_.send(200, "application/json; charset=utf-8", out);
+}
+
+void AdminServer::handleRemotePull() {
+    clientSeen_ = true;
+    if (!requireAuth()) {
+        return;
+    }
+    JsonDocument doc;
+    if (!onRemotePull_) {
+        doc["ok"] = false;
+        doc["applied"] = false;
+        doc["message"] = "Remote-Laden nicht verfügbar";
+    } else {
+        auto res = onRemotePull_();
+        doc["ok"] = res.ok;
+        doc["applied"] = res.applied;
         doc["message"] = res.message;
     }
     String out;

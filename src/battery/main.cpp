@@ -68,6 +68,15 @@ bool runSetupPortal() {
             r.queued = true;
             r.message = "Nicht mit WLAN verbunden – wird bei nächster WLAN-Verbindung gesendet";
             return r;
+        },
+        []() -> remote_config_client::PullResult {
+            remote_config_client::PullResult r;
+            if (!remote_config_client::isConfigured()) {
+                r.message = "Kein Server konfiguriert";
+                return r;
+            }
+            r.message = "Nicht mit WLAN verbunden – Laden nur im Heim-WLAN möglich";
+            return r;
         });
     display.showWifiSetup(AP_UPTIME_AFTER_BOOT_MS / 1000, false);
 
@@ -136,6 +145,22 @@ void runLanSetupPortal() {
                 if (dayKey >= 0) {
                     battery_power::noteConfigSync(dayKey);
                 }
+            }
+            return res;
+        },
+        [&lastDrawMs, &drewKeepOpen]() -> remote_config_client::PullResult {
+            auto res = remote_config_client::pullServerConfig();
+            if (res.ok) {
+                battery_power::resetConfigRetry();
+                int dayKey = oeffi_clock::localDayKey();
+                if (dayKey >= 0) {
+                    battery_power::noteConfigSync(dayKey);
+                }
+            }
+            if (res.applied) {
+                display.setRotation(persistence::loadDisplayRotation());
+                lastDrawMs = 0;
+                drewKeepOpen = false;
             }
             return res;
         });
