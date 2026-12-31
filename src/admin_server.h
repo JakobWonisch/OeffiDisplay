@@ -12,13 +12,15 @@ class AdminServer {
     using RotationChangeCallback = std::function<void(uint8_t)>;
     using ConfigChangeCallback = std::function<void()>;
     using RemotePushCallback = std::function<remote_config_client::PushResult()>;
+    using RemotePullCallback = std::function<remote_config_client::PullResult()>;
 
     AdminServer();
 
     void begin(OtaTriggerCallback onOtaCheck,
                RotationChangeCallback onRotationChange = nullptr,
                ConfigChangeCallback onConfigChange = nullptr,
-               RemotePushCallback onRemotePush = nullptr);
+               RemotePushCallback onRemotePush = nullptr,
+               RemotePullCallback onRemotePull = nullptr);
     void handleClient();
 
     bool wasClientSeen() const { return clientSeen_; }
@@ -37,12 +39,14 @@ class AdminServer {
     void handleOtaStatus();
     void handleOtaCheck();
     void handleRemotePush();
+    void handleRemotePull();
 
     WebServer server_;
     OtaTriggerCallback onOtaCheck_;
     RotationChangeCallback onRotationChange_;
     ConfigChangeCallback onConfigChange_;
     RemotePushCallback onRemotePush_;
+    RemotePullCallback onRemotePull_;
     bool clientSeen_ = false;
     bool startRequested_ = false;
 };

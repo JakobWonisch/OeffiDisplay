@@ -49,7 +49,11 @@ bool beginRequest(HTTPClient& http,
 oeffi::ServerConfigFetchStatus getServerConfig(const std::string& url,
                                                const std::string& secret,
                                                const oeffi::RemoteConfig& defaults,
-                                               oeffi::RemoteConfig& outCfg) {
+                                               oeffi::RemoteConfig& outCfg,
+                                               int* outHttpCode = nullptr) {
+    if (outHttpCode != nullptr) {
+        *outHttpCode = 0;
+    }
     WiFiClient plainClient;
     WiFiClientSecure tlsClient;
     HTTPClient http;
@@ -59,6 +63,9 @@ oeffi::ServerConfigFetchStatus getServerConfig(const std::string& url,
     }
 
     int code = http.GET();
+    if (outHttpCode != nullptr) {
+        *outHttpCode = code;
+    }
     Serial.printf("[config] GET -> %d\n", code);
     if (code == HTTP_CODE_NOT_FOUND) {
         http.end();
@@ -238,6 +245,58 @@ PushResult pushLocalConfig() {
     Serial.println("[config] Manual push of local config confirmed by server");
     res.ok = true;
     res.message = "Konfiguration an Server gesendet";
+    return res;
+}
+
+PullResult pullServerConfig() {
+    PullResult res;
+    std::string uuid = persistence::loadOrCreateDeviceUuid();
+    std::string secret = persistence::loadOrCreateDeviceSecret();
+    std::string url = oeffi::deriveConfigApiUrl(HOMEBASE_URL, uuid);
+    if (!isValidConfigUrl(url)) {
+        res.message = "Kein Server konfiguriert";
+        return res;
+    }
+
+    oeffi::RemoteConfig localCfg = persistence::loadRemoteConfig();
+    oeffi::RemoteConfig serverCfg;
+    int httpCode = 0;
+    auto fetchStatus = getServerConfig(url, secret, localCfg, serverCfg, &httpCode);
+    if (fetchStatus == oeffi::ServerConfigFetchStatus::NotFound) {
+        res.message = "Keine Konfiguration auf dem Server vorhanden";
+        return res;
+    }
+    if (fetchStatus != oeffi::ServerConfigFetchStatus::Ok) {
+        if (httpCode > 0) {
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "Laden fehlgeschlagen (HTTP %d)", httpCode);
+            res.message = buf;
+        } else {
+            res.message = "Server nicht erreichbar";
+        }
+        return res;
+    }
+
+    if (serverCfg == localCfg) {
+        persistence::setConfigDirty(false);
+        Serial.println("[config] Manual pull: local config already matches server");
+        res.ok = true;
+        res.applied = false;
+        res.message = "Bereits aktuell – keine Änderungen auf dem Server";
+        return res;
+    }
+
+    if (!persistence::saveRemoteConfig(serverCfg)) {
+        Serial.println("[config] Manual pull: failed to persist server config to NVS");
+        res.message = "Speichern der Konfiguration fehlgeschlagen";
+        return res;
+    }
+
+    persistence::setConfigDirty(false);
+    Serial.println("[config] Manual pull: applied config from server");
+    res.ok = true;
+    res.applied = true;
+    res.message = "Konfiguration vom Server geladen – Seite wird neu geladen...";
     return res;
 }
 
